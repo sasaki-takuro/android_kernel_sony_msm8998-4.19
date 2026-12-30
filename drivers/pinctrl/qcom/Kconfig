@@ -237,4 +237,12 @@ config PINCTRL_SDM660
 	 This is the pinctrl, pinmux, pinconf and gpiolib driver for
 	 the Qualcomm Technologies Inc TLMM block found in the
 	 Qualcomm Technologies, Inc. SDM660 platform.
+
+config PINCTRL_SOMC
+	bool "SoMC pinctrl driver"
+	depends on GPIOLIB && OF
+	default n
+	help
+	  Select this to enable Sony Mobile (SoMC) initial TLMM pinctrl
+	  state configuration driver.
 endif
