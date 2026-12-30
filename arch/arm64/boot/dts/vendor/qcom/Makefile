@@ -451,6 +451,8 @@ sdm630-mtp.dtb \
         sda630-pm660a-qrd-hdk.dtb
 endif
 
+dts-dirs += sony
+
 always		:= $(dtb-y)
 subdir-y	:= $(dts-dirs)
 clean-files    := *.dtb *.dtbo

@@ -1,0 +1,406 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Sony Yoshino (MSM8998) Phase 1 minimal common device tree for Linux 4.19
+ * Covers: ramoops (0xffc00000), non-A/B firmware fstab, UFS, SDHC2,
+ *         USB2/USB3 PHY tuning, basic PMIC regulators/PON/charger/FG, gpio_keys.
+ */
+
+#include <dt-bindings/gpio/gpio.h>
+
+/ {
+	reserved-memory {
+		debug_region: debug_region@ffb00000 {
+			compatible = "removed-dma-pool";
+			no-map;
+			reg = <0x0 0xffb00000 0x0 0x100000>;
+		};
+
+		/*
+		 * 4.19 fs/pstore/ram.c + drivers/of/platform.c:
+		 * Direct child of /reserved-memory with compatible = "ramoops"
+		 * and 1-cell u32 size properties (same 0xffc00000 region as 4.4).
+		 */
+		pstore_reserve_mem: ramoops@ffc00000 {
+			compatible = "ramoops";
+			no-map;
+			reg = <0x0 0xffc00000 0x0 0x200000>;
+			record-size = <0x20000>;
+			console-size = <0x80000>;
+			ftrace-size = <0x0>;
+			pmsg-size = <0x80000>;
+			ecc-size = <0x10>;
+		};
+	};
+};
+
+/* Override 4.19 msm8998.dtsi A/B "wait,slotselect" for non-A/B Yoshino */
+&firmware {
+	android {
+		fstab {
+			vendor {
+				fsmgr_flags = "wait";
+			};
+
+			system {
+				compatible = "android,system";
+				dev = "/dev/block/platform/soc/1da4000.ufshc/by-name/system";
+				type = "ext4";
+				mnt_flags = "ro,barrier=1,discard";
+				fsmgr_flags = "wait";
+				status = "ok";
+			};
+		};
+	};
+};
+
+&ufsphy1 {
+	vdda-phy-supply = <&pm8998_l1>;
+	vdda-pll-supply = <&pm8998_l2>;
+	vddp-ref-clk-supply = <&pm8998_l26>;
+	vdda-phy-max-microamp = <51400>;
+	vdda-pll-max-microamp = <14600>;
+	vddp-ref-clk-max-microamp = <100>;
+	vddp-ref-clk-always-on;
+	status = "okay";
+};
+
+&ufs1 {
+	vdd-hba-supply = <&gdsc_ufs>;
+	vdd-hba-fixed-regulator;
+	vcc-supply = <&pm8998_l20>;
+	vccq-supply = <&pm8998_l26>;
+	vccq2-supply = <&pm8998_s4>;
+	vcc-max-microamp = <750000>;
+	vccq-max-microamp = <560000>;
+	vccq2-max-microamp = <750000>;
+	status = "okay";
+};
+
+&sdhc_2 {
+	vdd-supply = <&pm8998_l21>;
+	qcom,vdd-voltage-level = <2950000 2960000>;
+	qcom,vdd-current-level = <200 800000>;
+
+	vdd-io-supply = <&pm8998_l13>;
+	qcom,vdd-io-voltage-level = <1808000 2960000>;
+	qcom,vdd-io-current-level = <200 22000>;
+
+	pinctrl-names = "active", "sleep";
+	pinctrl-0 = <&sdc2_clk_on &sdc2_cmd_on &sdc2_data_on &sdc2_cd_on>;
+	pinctrl-1 = <&sdc2_clk_off &sdc2_cmd_off &sdc2_data_off &sdc2_cd_off>;
+
+	cd-gpios = <&tlmm 95 GPIO_ACTIVE_HIGH>;
+	status = "okay";
+};
+
+&qusb_phy0 {
+	qcom,qusb-phy-init-seq =
+		/* <value reg_offset> */
+		<0x13 0x04  /* analog_controls_two */
+		 0x7c 0x18c /* pll_clock_inverter */
+		 0x80 0x2c  /* pll_cmode */
+		 0x0a 0x184 /* pll_lock_delay */
+		 0xd0 0x21c /* imp_ctrl1 */
+		 0x05 0x23c /* tune1 */
+		 0x08 0x240 /* tune2 */
+		 0xd4 0x244 /* tune3 */
+		 0x04 0x248 /* tune4 */
+		 0x19 0xb4>; /* digital_timers_two */
+
+	qcom,qusb-phy-host-init-seq =
+		/* <value reg_offset> */
+		<0x63 0x210 /* pwr_ctrl1 */
+		 0x13 0x04  /* analog_controls_two */
+		 0x7c 0x18c /* pll_clock_inverter */
+		 0x80 0x2c  /* pll_cmode */
+		 0x0a 0x184 /* pll_lock_delay */
+		 0x8c 0x21c /* imp_ctrl1 */
+		 0x05 0x23c /* tune1 */
+		 0x03 0x240 /* tune2 */
+		 0xff 0x218 /* rescode_control */
+		 0x62 0x210>; /* pwr_ctrl1 */
+};
+
+&ssphy {
+	qcom,qmp-phy-init-seq =
+		/* <reg_offset, value, delay> */
+		<0x138 0x30 0x00
+		 0x034 0x04 0x01
+		 0x080 0x14 0x00
+		 0x03c 0x06 0x00
+		 0x08c 0x08 0x00
+		 0x15c 0x06 0x00
+		 0x164 0x01 0x00
+		 0x13c 0x80 0x00
+		 0x0b0 0x82 0x00
+		 0x0b8 0xab 0x00
+		 0x0bc 0xea 0x00
+		 0x0c0 0x02 0x00
+		 0x060 0x06 0x00
+		 0x068 0x16 0x00
+		 0x070 0x36 0x00
+		 0x0dc 0x00 0x00
+		 0x0d8 0x3f 0x00
+		 0x0f8 0x01 0x00
+		 0x0f4 0xc9 0x00
+		 0x148 0x0a 0x00
+		 0x0a0 0x00 0x00
+		 0x09c 0x34 0x00
+		 0x098 0x15 0x00
+		 0x090 0x04 0x00
+		 0x154 0x00 0x00
+		 0x094 0x00 0x00
+		 0x0f0 0x00 0x00
+		 0x00c 0x0a 0x00
+		 0x048 0x07 0x00
+		 0x0d0 0x80 0x00
+		 0x184 0x01 0x00
+		 0x010 0x01 0x00
+		 0x01c 0x31 0x00
+		 0x020 0x01 0x00
+		 0x014 0x00 0x00
+		 0x018 0x00 0x00
+		 0x024 0x85 0x00
+		 0x028 0x07 0x00
+		 0x430 0x0b 0x00
+		 0x4d4 0x0f 0x00
+		 0x4d8 0x4e 0x00
+		 0x4dc 0x18 0x00
+		 0x4f8 0x07 0x00
+		 0x4fc 0x80 0x00
+		 0x504 0x43 0x00
+		 0x50c 0x1c 0x00
+		 0x434 0x75 0x00
+		 0x43c 0x00 0x00
+		 0x440 0x00 0x00
+		 0x444 0x80 0x00
+		 0x408 0x0a 0x00
+		 0x414 0x06 0x00
+		 0x500 0x00 0x00
+		 0x4c0 0x03 0x00
+		 0x564 0x05 0x00
+		 0x830 0x0b 0x00
+		 0x8d4 0x0f 0x00
+		 0x8d8 0x4e 0x00
+		 0x8dc 0x18 0x00
+		 0x8f8 0x07 0x00
+		 0x8fc 0x80 0x00
+		 0x904 0x43 0x00
+		 0x90c 0x1c 0x00
+		 0x834 0x75 0x00
+		 0x83c 0x00 0x00
+		 0x840 0x00 0x00
+		 0x844 0x80 0x00
+		 0x808 0x0a 0x00
+		 0x814 0x06 0x00
+		 0x900 0x00 0x00
+		 0x8c0 0x03 0x00
+		 0x964 0x05 0x00
+		 0x260 0x10 0x00
+		 0x2a4 0x12 0x00
+		 0x28c 0x16 0x00
+		 0x244 0x00 0x00
+		 0x660 0x10 0x00
+		 0x6a4 0x12 0x00
+		 0x68c 0x16 0x00
+		 0x644 0x00 0x00
+		 0xcc8 0x83 0x00
+		 0xccc 0x09 0x00
+		 0xcd0 0xa2 0x00
+		 0xcd4 0x40 0x00
+		 0xcc4 0x02 0x00
+		 0xc80 0xd1 0x00
+		 0xc84 0x1f 0x00
+		 0xc88 0x47 0x00
+		 0xc64 0x1b 0x00
+		 0xc0c 0x9f 0x00
+		 0xc10 0x9f 0x00
+		 0xc14 0xb7 0x00
+		 0xc18 0x4e 0x00
+		 0xc1c 0x65 0x00
+		 0xc20 0x6b 0x00
+		 0xc24 0x15 0x00
+		 0xc28 0x0d 0x00
+		 0xc2c 0x15 0x00
+		 0xc30 0x0d 0x00
+		 0xc34 0x15 0x00
+		 0xc38 0x0d 0x00
+		 0xc3c 0x15 0x00
+		 0xc40 0x0d 0x00
+		 0xc44 0x15 0x00
+		 0xc48 0x0d 0x00
+		 0xc4c 0x15 0x00
+		 0xc50 0x0d 0x00
+		 0xc5c 0x02 0x00
+		 0xca0 0x04 0x00
+		 0xc8c 0x44 0x00
+		 0xc70 0xe7 0x00
+		 0xc74 0x03 0x00
+		 0xc78 0x40 0x00
+		 0xc7c 0x00 0x00
+		 0xdd8 0x8a 0x00
+		 0xcb8 0x75 0x00
+		 0xcb0 0x86 0x00
+		 0xcbc 0x13 0x00
+		 0x21c 0x1f 0x00
+		 0x61c 0x1f 0x00
+		 0x20c 0x0c 0x00
+		 0x60c 0x0c 0x00
+		 0xffffffff 0xffffffff 0x00>;
+};
+
+&pm8998_gpios {
+	gpio_keys_pins {
+		gpio_keys_default: gpio_keys_default {
+			pins = "gpio5", "gpio6", "gpio7", "gpio8";
+			function = "normal";
+			input-enable;
+			bias-pull-up;
+			power-source = <0>;
+		};
+	};
+
+	/*
+	 * GPIO_13: DIV_CLK1 (Follow QTI; satisfies &pm8998_gpio_13 referenced
+	 * by /soc/audio_ext_clk in upstream msm8998-audio.dtsi)
+	 */
+	audio_clk_pin {
+		pm8998_gpio_13: pm8998_gpio_13 {
+			pins = "gpio13";
+			function = "func2";
+			bias-disable;
+			power-source = <0>;
+			output-low;
+		};
+	};
+};
+
+&soc {
+	gpio_keys {
+		compatible = "gpio-keys";
+		input-name = "gpio-keys";
+		pinctrl-names = "default";
+		pinctrl-0 = <&gpio_keys_default>;
+		status = "okay";
+
+		vol_dn {
+			label = "volume_down";
+			gpios = <&pm8998_gpios 5 GPIO_ACTIVE_LOW>;
+			linux,input-type = <1>;
+			linux,code = <114>;
+			gpio-key,wakeup;
+			debounce-interval = <15>;
+		};
+
+		vol_up {
+			label = "volume_up";
+			gpios = <&pm8998_gpios 6 GPIO_ACTIVE_LOW>;
+			linux,input-type = <1>;
+			linux,code = <115>;
+			gpio-key,wakeup;
+			debounce-interval = <15>;
+		};
+
+		cam_snapshot {
+			label = "cam_snapshot";
+			gpios = <&pm8998_gpios 7 GPIO_ACTIVE_LOW>;
+			linux,input-type = <1>;
+			linux,code = <766>;
+			gpio-key,wakeup;
+			debounce-interval = <15>;
+		};
+
+		cam_focus {
+			label = "cam_focus";
+			gpios = <&pm8998_gpios 8 GPIO_ACTIVE_LOW>;
+			linux,input-type = <1>;
+			linux,code = <528>;
+			gpio-key,wakeup;
+			debounce-interval = <15>;
+		};
+	};
+};
+
+&spmi_bus {
+	qcom,pm8998@0 {
+		qcom,power-on@800 {
+			qcom,s3-src = "resin";
+			qcom,pon_1 {
+				/delete-property/ qcom,support-reset;
+				/delete-property/ qcom,s1-timer;
+				/delete-property/ qcom,s2-timer;
+				/delete-property/ qcom,s2-type;
+			};
+			qcom,pon_2 {
+				linux,code = <115>;
+			};
+			qcom,pon_3 {
+				/delete-property/ qcom,support-reset;
+				/delete-property/ qcom,s1-timer;
+				/delete-property/ qcom,s2-timer;
+				/delete-property/ qcom,s2-type;
+			};
+		};
+	};
+};
+
+/* PM8998 RPM regulator voltage & enable overrides matching Sony Yoshino */
+&pm8998_l6 {
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <1800000>;
+	status = "okay";
+};
+
+&pm8998_l14 {
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <1800000>;
+	status = "okay";
+};
+
+&pm8998_l18 {
+	status = "disabled";
+};
+
+&pm8998_l19 {
+	regulator-min-microvolt = <2700000>;
+	regulator-max-microvolt = <2700000>;
+	status = "okay";
+};
+
+&pm8998_l22 {
+	regulator-min-microvolt = <2700000>;
+	regulator-max-microvolt = <2700000>;
+	status = "okay";
+};
+
+&pm8998_l28 {
+	regulator-min-microvolt = <3000000>;
+	regulator-max-microvolt = <3000000>;
+	status = "okay";
+};
+
+&pmi8998_charger {
+	qcom,otg-cl-ua = <1000000>;
+	qcom,usb-icl-ua = <1500000>;
+	io-channels = <&pmi8998_rradc 2>,
+		      <&pmi8998_rradc 3>,
+		      <&pmi8998_rradc 4>,
+		      <&pmi8998_rradc 8>,
+		      <&pmi8998_rradc 10>;
+	io-channel-names = "skin_temp",
+			   "usbin_i",
+			   "usbin_v",
+			   "charger_temp",
+			   "charger_temp_max";
+};
+
+&pmi8998_fg {
+	qcom,fg-delta-soc-thr = <1>;
+	qcom,fg-recharge-soc-thr = <95>;
+	qcom,fg-empty-voltage = <3100>;
+	qcom,fg-rsense-sel = <0>;
+	qcom,fg-jeita-thresholds = <5 10 45 55>;
+	qcom,fg-jeita-hyst-temp = <2>;
+	qcom,cycle-counter-en;
+	qcom,hold-soc-while-full;
+};

@@ -1,0 +1,1711 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Sony Yoshino (MSM8998) TLMM pin configuration and somc_pinctrl state table
+ * Ported from 4.4 msm8998-yoshino-common.dtsi; TZ-protected SPI GPIOs (0..3, 81..84)
+ * are marked via gpio-reserved-ranges and excluded from somc_pinctrl pinctrl-0.
+ */
+
+&soc {
+	somc_pinctrl: somc_pinctrl {
+		compatible = "somc-pinctrl";
+		pinctrl-names = "platform_common_default",
+				"product_common_default",
+				"variant_default";
+		pinctrl-0 = <&msm_gpio_4
+			     &msm_gpio_5 &msm_gpio_6 &msm_gpio_7 &msm_gpio_8 &msm_gpio_9
+			     &msm_gpio_10 &msm_gpio_11_suspend &msm_gpio_12 &msm_gpio_13 &msm_gpio_14
+			     &msm_gpio_15 &msm_gpio_16 &msm_gpio_17 &msm_gpio_18 &msm_gpio_19
+			     &msm_gpio_20 &msm_gpio_21 &msm_gpio_22_suspend &msm_gpio_23 &msm_gpio_24
+			     &msm_gpio_25 &msm_gpio_26 &msm_gpio_27 &msm_gpio_28 &msm_gpio_29
+			     &msm_gpio_30 &msm_gpio_31 &msm_gpio_32 &msm_gpio_33 &msm_gpio_34
+			     &msm_gpio_35 &msm_gpio_36 &msm_gpio_37 &msm_gpio_39 &msm_gpio_40
+			     &msm_gpio_41 &msm_gpio_42 &msm_gpio_43 &msm_gpio_44 &msm_gpio_49
+			     &msm_gpio_50 &msm_gpio_51 &msm_gpio_52 &msm_gpio_55 &msm_gpio_56
+			     &msm_gpio_57 &msm_gpio_58 &msm_gpio_59 &msm_gpio_60 &msm_gpio_61
+			     &msm_gpio_62 &msm_gpio_63 &msm_gpio_65 &msm_gpio_66 &msm_gpio_67
+			     &msm_gpio_68 &msm_gpio_69 &msm_gpio_75 &msm_gpio_76 &msm_gpio_77
+			     &msm_gpio_78 &msm_gpio_79 &msm_gpio_80
+			     &msm_gpio_85 &msm_gpio_86 &msm_gpio_87
+			     &msm_gpio_88 &msm_gpio_90 &msm_gpio_91 &msm_gpio_92
+			     &msm_gpio_93 &msm_gpio_94 &msm_gpio_95 &msm_gpio_96 &msm_gpio_99
+			     &msm_gpio_100 &msm_gpio_104 &msm_gpio_108 &msm_gpio_112 &msm_gpio_114
+			     &msm_gpio_116 &msm_gpio_120 &msm_gpio_121 &msm_gpio_122 &msm_gpio_123
+			     &msm_gpio_124 &msm_gpio_125 &msm_gpio_126 &msm_gpio_128 &msm_gpio_129
+			     &msm_gpio_133>;
+		pinctrl-1 = <>;
+		pinctrl-2 = <>;
+	};
+};
+
+&tlmm {
+	gpio-reserved-ranges = <0 4>, <81 4>;
+
+	/* GPIO_4 : DEBUG_UART_TX */
+	msm_gpio_4: msm_gpio_4 {
+		mux {
+			pins = "gpio4";
+			function = "blsp_uart8_a";
+		};
+
+		config {
+			pins = "gpio4";
+			drive-strength = <4>;
+			bias-disable;
+		};
+	};
+
+	/* GPIO_5 : DEBUG_UART_RX */
+	msm_gpio_5: msm_gpio_5 {
+		mux {
+			pins = "gpio5";
+			function = "blsp_uart8_a";
+		};
+
+		config {
+			pins = "gpio5";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+	};
+
+	/* GPIO_6 : CAMSENSOR_I2C_SDA */
+	msm_gpio_6: msm_gpio_6 {
+		mux {
+			pins = "gpio6";
+			function = "blsp_i2c8";
+		};
+
+		config {
+			pins = "gpio6";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+	msm_gpio_6_suspend: msm_gpio_6_suspend {
+		mux {
+			pins = "gpio6";
+			function = "blsp_i2c8";
+		};
+
+		config {
+			pins = "gpio6";
+			drive-strength = <2>;
+			bias-pull-down;
+			input-enable;
+		};
+	};
+
+	/* GPIO_7 : CAMSENSOR_I2C_SCL */
+	msm_gpio_7: msm_gpio_7 {
+		mux {
+			pins = "gpio7";
+			function = "blsp_i2c8";
+		};
+
+		config {
+			pins = "gpio7";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+	msm_gpio_7_suspend: msm_gpio_7_suspend {
+		mux {
+			pins = "gpio7";
+			function = "blsp_i2c8";
+		};
+
+		config {
+			pins = "gpio7";
+			drive-strength = <2>;
+			bias-pull-down;
+			input-enable;
+		};
+	};
+
+	/* GPIO_8 : NC */
+	msm_gpio_8: msm_gpio_8 {
+		mux {
+			pins = "gpio8";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio8";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_9 : "NC" */
+	msm_gpio_9: msm_gpio_9 {
+		mux {
+			pins = "gpio9";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio9";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_10 : MDP_VSYNC_P */
+	msm_gpio_10: msm_gpio_10 {
+		mux {
+			pins = "gpio10";
+			function = "mdp_vsync_a";
+		};
+
+		config {
+			pins = "gpio10";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+
+	/* GPIO_11 : RGBC_IR_INT */
+	msm_gpio_11: msm_gpio_11 {
+		mux {
+			pins = "gpio11";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio11";
+			drive-strength = <2>;
+			bias-pull-up;
+			input-enable;
+		};
+	};
+	msm_gpio_11_suspend: msm_gpio_11_suspend {
+		mux {
+			pins = "gpio11";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio11";
+			drive-strength = <2>;
+			bias-pull-down;
+			input-enable;
+		};
+	};
+
+	/* GPIO_12 : NFC_VEN */
+	msm_gpio_12: msm_gpio_12 {
+		mux {
+			pins = "gpio12";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio12";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_13 : CAM_MCLK0 */
+	msm_gpio_13: msm_gpio_13 {
+		mux {
+			pins = "gpio13";
+			function = "cam_mclk";
+		};
+
+		config {
+			pins = "gpio13";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+
+	/* GPIO_14 : CAM_MCLK1 */
+	msm_gpio_14: msm_gpio_14 {
+		mux {
+			pins = "gpio14";
+			function = "cam_mclk";
+		};
+
+		config {
+			pins = "gpio14";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+
+	/* GPIO_15 : NC */
+	msm_gpio_15: msm_gpio_15 {
+		mux {
+			pins = "gpio15";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio15";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_16 : NC */
+	msm_gpio_16: msm_gpio_16 {
+		mux {
+			pins = "gpio16";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio16";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_17 : CCI_I2C_SDA0 */
+	msm_gpio_17: msm_gpio_17 {
+		mux {
+			pins = "gpio17";
+			function = "cci_i2c";
+		};
+
+		config {
+			pins = "gpio17";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+
+	/* GPIO_18 : CCI_I2C_SCL0 */
+	msm_gpio_18: msm_gpio_18 {
+		mux {
+			pins = "gpio18";
+			function = "cci_i2c";
+		};
+
+		config {
+			pins = "gpio18";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+
+	/* GPIO_19 : CCI_I2C_SDA1 */
+	msm_gpio_19: msm_gpio_19 {
+		mux {
+			pins = "gpio19";
+			function = "cci_i2c";
+		};
+
+		config {
+			pins = "gpio19";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+
+	/* GPIO_20 : CCI_I2C_SCL1 */
+	msm_gpio_20: msm_gpio_20 {
+		mux {
+			pins = "gpio20";
+			function = "cci_i2c";
+		};
+
+		config {
+			pins = "gpio20";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+
+	/* GPIO_21 : MAIN_CAM_PWR_EN */
+	msm_gpio_21: msm_gpio_21 {
+		/* CAMERA SENSOR 0 EN */
+		mux {
+			pins = "gpio21";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio21";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_22 : TOF_INT_N */
+	msm_gpio_22: msm_gpio_22 {
+		mux {
+			pins = "gpio22";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio22";
+			drive-strength = <2>;
+			bias-pull-up;
+			input-enable;
+		};
+	};
+	msm_gpio_22_suspend: msm_gpio_22_suspend {
+		mux {
+			pins = "gpio22";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio22";
+			drive-strength = <2>;
+			bias-pull-down;
+			input-enable;
+		};
+	};
+
+	/* GPIO_23 : NC */
+	msm_gpio_23: msm_gpio_23 {
+		mux {
+			pins = "gpio23";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio23";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_24 : NC */
+	msm_gpio_24: msm_gpio_24 {
+		mux {
+			pins = "gpio24";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio24";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_25 : CHAT_CAM_PWR_EN */
+	msm_gpio_25: msm_gpio_25 {
+		/* CAMERA SENSOR 2 VDIG */
+		mux {
+			/* CLK, DATA */
+			pins = "gpio25";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio25";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_26 : NC */
+	msm_gpio_26: msm_gpio_26 {
+		mux {
+			pins = "gpio26";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio26";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_27 : TOF_RESET_N */
+	msm_gpio_27: msm_gpio_27 {
+		mux {
+			pins = "gpio27";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio27";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_28 : CAM2_RSTN */
+	msm_gpio_28: msm_gpio_28 {
+		mux {
+			pins = "gpio28";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio28";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_29 : NC */
+	msm_gpio_29: msm_gpio_29 {
+		mux {
+			pins = "gpio29";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio29";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_30 : CAM1_RSTN */
+	msm_gpio_30: msm_gpio_30 {
+		mux {
+			pins = "gpio30";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio30";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_31 : NC */
+	msm_gpio_31: msm_gpio_31 {
+		mux {
+			pins = "gpio31";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio31";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_32 : NC */
+	msm_gpio_32: msm_gpio_32 {
+		mux {
+			pins = "gpio32";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio32";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_33 : NC */
+	msm_gpio_33: msm_gpio_33 {
+		mux {
+			pins = "gpio33";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio33";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_34 : NC */
+	msm_gpio_34: msm_gpio_34 {
+		mux {
+			pins = "gpio34";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio34";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_35 : NC */
+	msm_gpio_35: msm_gpio_35 {
+		mux {
+			pins = "gpio35";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio35";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_36 : NC */
+	msm_gpio_36: msm_gpio_36 {
+		mux {
+			pins = "gpio36";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio36";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_37 : NC */
+	msm_gpio_37: msm_gpio_37 {
+		mux {
+			pins = "gpio37";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio37";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_38 : CC_DIR */
+	/* Follow QTI */
+
+	/* GPIO_39 : UIM2_DETECT_EN */
+	msm_gpio_39: msm_gpio_39 {
+		mux {
+			pins = "gpio39";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio39";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_40 : FP_RESET_N */
+	msm_gpio_40: msm_gpio_40 {
+		mux {
+			pins = "gpio40";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio40";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_40 : FP_RESET_N, state device active */
+	msm_gpio_40_output_high: msm_gpio_40_output_high {
+		mux {
+			pins = "gpio40";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio40";
+			drive-strength = <2>;
+			bias-disable;
+			output-high;
+		};
+	};
+
+	/* GPIO_41 : NC */
+	msm_gpio_41: msm_gpio_41 {
+		mux {
+			pins = "gpio41";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio41";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_42 : NC */
+	msm_gpio_42: msm_gpio_42 {
+		mux {
+			pins = "gpio42";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio42";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_43 : NC */
+	msm_gpio_43: msm_gpio_43 {
+		mux {
+			pins = "gpio43";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio43";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_44 : NC */
+	msm_gpio_44: msm_gpio_44 {
+		mux {
+			pins = "gpio44";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio44";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_45 : BT_HCI_UART_TXD */
+	/* Follow QTI */
+
+	/* GPIO_46 : BT_HCI_UART_RXD */
+	/* Follow QTI */
+
+	/* GPIO_47 : BT_HCI_UART_CTS_N */
+	/* Follow QTI */
+
+	/* GPIO_48 : BT_HCI_UART_RFR_N */
+	/* Follow QTI */
+
+	/* GPIO_49 : NC */
+	msm_gpio_49: msm_gpio_49 {
+		mux {
+			pins = "gpio49";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio49";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_50 : NC */
+	msm_gpio_50: msm_gpio_50 {
+		mux {
+			pins = "gpio50";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio50";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_51 : NC */
+	msm_gpio_51: msm_gpio_51 {
+		mux {
+			pins = "gpio51";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio51";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_52 : NC */
+	msm_gpio_52: msm_gpio_52 {
+		mux {
+			pins = "gpio52";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio52";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_53 : CODEC_INT2_N */
+	/* Follow QTI */
+
+	/* GPIO_54 : CODEC_INT1_N */
+	/* Follow QTI */
+
+	/* GPIO_55 : APPS_I2C_SDA */
+	msm_gpio_55: msm_gpio_55 {
+		mux {
+			pins = "gpio55";
+			function = "blsp_i2c7";
+		};
+
+		config {
+			pins = "gpio55";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+
+	/* GPIO_56 : APPS_I2C_SCL */
+	msm_gpio_56: msm_gpio_56 {
+		mux {
+			pins = "gpio56";
+			function = "blsp_i2c7";
+		};
+
+		config {
+			pins = "gpio56";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+
+	/* GPIO_57 : FORCED_USB_BOOT */
+	msm_gpio_57: msm_gpio_57 {
+		mux {
+			pins = "gpio57";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio57";
+			drive-strength = <2>;
+			bias-pull-down;
+			input-enable;
+		};
+	};
+
+	/* GPIO_58 : NC */
+	msm_gpio_58: msm_gpio_58 {
+		mux {
+			pins = "gpio58";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio58";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_59 : NC */
+	msm_gpio_59: msm_gpio_59 {
+		mux {
+			pins = "gpio59";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio59";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_60 : NC */
+	msm_gpio_60: msm_gpio_60 {
+		mux {
+			pins = "gpio60";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio60";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_61 : NC */
+	msm_gpio_61: msm_gpio_61 {
+		mux {
+			pins = "gpio61";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio61";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_62 : NC */
+	msm_gpio_62: msm_gpio_62 {
+		mux {
+			pins = "gpio62";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio62";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_63 : TRAY2_DET_DS */
+	msm_gpio_63: msm_gpio_63 {
+		mux {
+			pins = "gpio63";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio63";
+			drive-strength = <2>;
+			bias-disable;
+			input-enable;
+		};
+	};
+
+	/* GPIO_64 : CODEC_RST_N */
+	/* Follow QTI */
+
+	/* GPIO_65 : WSA_L_EN */
+	msm_gpio_65: msm_gpio_65 {
+		mux {
+			pins = "gpio65";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio65";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_66 : WSA_R_EN */
+	msm_gpio_66: msm_gpio_66 {
+		mux {
+			pins = "gpio66";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio66";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_67 : NC */
+	msm_gpio_67: msm_gpio_67 {
+		mux {
+			pins = "gpio67";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio67";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_68 : NC */
+	msm_gpio_68: msm_gpio_68 {
+		mux {
+			pins = "gpio68";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio68";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_69 : NC */
+	msm_gpio_69: msm_gpio_69 {
+		mux {
+			pins = "gpio69";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio69";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_70 : LPASS_SLIMBUS_CLK */
+	/* Follow QTI */
+
+	/* GPIO_71 : LPASS_SLIMBUS_DATA0 */
+	/* Follow QTI */
+
+	/* GPIO_72 : LPASS_SLIMBUS_DATA1 */
+	/* Follow QTI */
+
+	/* GPIO_73 : BT_FM_SLIMBUS_DATA */
+	/* Follow QTI */
+
+	/* GPIO_74 : BT_FM_SLIMBUS_CLK */
+	/* Follow QTI */
+
+	/* GPIO_75 : NC */
+	msm_gpio_75: msm_gpio_75 {
+		mux {
+			pins = "gpio75";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio75";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_76 : RF_LCD_ID_EN */
+	msm_gpio_76: msm_gpio_76 {
+		mux {
+			pins = "gpio76";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio76";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_77 : NC */
+	msm_gpio_77: msm_gpio_77 {
+		mux {
+			pins = "gpio77";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio77";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_78 : NC */
+	msm_gpio_78: msm_gpio_78 {
+		mux {
+			pins = "gpio78";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio78";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_79 : NC */
+	msm_gpio_79: msm_gpio_79 {
+		mux {
+			pins = "gpio79";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio79";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_80 : NC */
+	msm_gpio_80: msm_gpio_80 {
+		mux {
+			pins = "gpio80";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio80";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_81 : SW_SERVICE */
+	msm_gpio_81: msm_gpio_81 {
+		mux {
+			pins = "gpio81";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio81";
+			drive-strength = <2>;
+			bias-pull-up;
+			input-enable;
+		};
+	};
+
+	/* GPIO_82 : TX_GTR_THRES_IN */
+	msm_gpio_82: msm_gpio_82 {
+		mux {
+			pins = "gpio82";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio82";
+			drive-strength = <2>;
+			bias-pull-down;
+			input-enable;
+		};
+	};
+
+	/* GPIO_83 : HW_ID[0] */
+	msm_gpio_83: msm_gpio_83 {
+		mux {
+			pins = "gpio83";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio83";
+			drive-strength = <2>;
+			bias-pull-up;
+			input-enable;
+		};
+	};
+
+	/* GPIO_84 : HW_ID[1] */
+	msm_gpio_84: msm_gpio_84 {
+		mux {
+			pins = "gpio84";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio84";
+			drive-strength = <2>;
+			bias-pull-up;
+			input-enable;
+		};
+	};
+
+	/* GPIO_85 : NC */
+	msm_gpio_85: msm_gpio_85 {
+		mux {
+			pins = "gpio85";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio85";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_86 : NC */
+	msm_gpio_86: msm_gpio_86 {
+		mux {
+			pins = "gpio86";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio86";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_87 : TS_I2C_SDA */
+	msm_gpio_87: msm_gpio_87 {
+		mux {
+			pins = "gpio87";
+			function = "blsp_i2c5";
+		};
+
+		config {
+			pins = "gpio87";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+
+	/* GPIO_88 : TS_I2C_SCL */
+	msm_gpio_88: msm_gpio_88 {
+		mux {
+			pins = "gpio88";
+			function = "blsp_i2c5";
+		};
+
+		config {
+			pins = "gpio88";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+
+	/* GPIO_89 : TS_RESET */
+	/* Follow QTI */
+
+	/* GPIO_90 : NC */
+	msm_gpio_90: msm_gpio_90 {
+		mux {
+			pins = "gpio90";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio90";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_91 : NC */
+	msm_gpio_91: msm_gpio_91 {
+		mux {
+			pins = "gpio91";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio91";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_92 : NFC_IRQ */
+	msm_gpio_92: msm_gpio_92 {
+		mux {
+			pins = "gpio92";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio92";
+			drive-strength = <2>;
+			bias-pull-down;
+			input-enable;
+		};
+	};
+
+	/* GPIO_93 : NFC_DWLD_EN */
+	msm_gpio_93: msm_gpio_93 {
+		mux {
+			pins = "gpio93";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio93";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_94 : DISP_RESET_N */
+	msm_gpio_94: msm_gpio_94 {
+		mux {
+			pins = "gpio94";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio94";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+
+	/* GPIO_95 : TRAY2_DET */
+	msm_gpio_95: msm_gpio_95 {
+		mux {
+			pins = "gpio95";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio95";
+			drive-strength = <2>;
+			bias-disable;
+			input-enable;
+		};
+	};
+
+	/* GPIO_96 : CAM_SOF */
+	msm_gpio_96: msm_gpio_96 {
+		mux {
+			pins = "gpio96";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio96";
+			drive-strength = <2>;
+			bias-pull-down;
+			input-enable;
+		};
+	};
+
+	/* GPIO_97 : RFFE6_CLK */
+	/* Follow QTI */
+
+	/* GPIO_98 : RFFE6_DATA */
+	/* Follow QTI */
+
+	/* GPIO_99 : DEBUG_GPIO0 */
+	msm_gpio_99: msm_gpio_99 {
+		mux {
+			pins = "gpio99";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio99";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_100 : DEBUG_GPIO1 */
+	msm_gpio_100: msm_gpio_100 {
+		mux {
+			pins = "gpio100";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio100";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_101 : GRFC4 */
+	/* Follow QTI */
+
+	/* GPIO_102 : GRFC5 */
+	/* Follow QTI */
+
+	/* GPIO_103 : GRFC6 */
+	/* Follow QTI */
+
+	/* GPIO_104 : RSVD (GRFC7) */
+	msm_gpio_104: msm_gpio_104 {
+		mux {
+			pins = "gpio104";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio104";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_105 : UIM2_DATA */
+	/* Follow QTI */
+
+	/* GPIO_106 : UIM2_CLK */
+	/* Follow QTI */
+
+	/* GPIO_107 : UIM2_RESET */
+	/* Follow QTI */
+
+	/* GPIO_108 : UIM2_PRESENT (UIM2_DET) */
+	msm_gpio_108: msm_gpio_108 {
+		mux {
+			pins = "gpio108";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio108";
+			drive-strength = <2>;
+			bias-disable;
+			input-enable;
+		};
+	};
+
+	/* GPIO_109 : UIM1_DATA */
+	/* Follow QTI */
+
+	/* GPIO_110 : UIM1_CLK */
+	/* Follow QTI */
+
+	/* GPIO_111 : UIM1_RST */
+	/* Follow QTI */
+
+	/* GPIO_112 : UIM1_PRESENT (TRAY1_DET) */
+	msm_gpio_112: msm_gpio_112 {
+		mux {
+			pins = "gpio112";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio112";
+			drive-strength = <2>;
+			bias-disable;
+			input-enable;
+		};
+	};
+
+	/* GPIO_113 : UIM_BATT_ALARM */
+	/* Follow QTI */
+
+	/* GPIO_114 : RSVD (GRFC8) */
+	msm_gpio_114: msm_gpio_114 {
+		mux {
+			pins = "gpio114";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio114";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_115 : GRFC9 */
+	/* Follow QTI */
+
+	/* GPIO_116 : NC */
+	msm_gpio_116: msm_gpio_116 {
+		mux {
+			pins = "gpio116";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio116";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_117 : ACCEL_INT */
+	/* Follow QTI */
+
+	/* GPIO_118 : GYRO_INT */
+	/* Follow QTI */
+
+	/* GPIO_119 : COMPASS_INT */
+	/* Follow QTI */
+
+	/* GPIO_120 : ALS_PROX_INT_N */
+	msm_gpio_120: msm_gpio_120 {
+		mux {
+			pins = "gpio120";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio120";
+			drive-strength = <2>;
+			bias-disable;
+			input-enable;
+		};
+	};
+
+	/* GPIO_121 : FP_INT_N */
+	msm_gpio_121: msm_gpio_121 {
+		mux {
+			pins = "gpio121";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio121";
+			drive-strength = <2>;
+			bias-pull-down;
+			input-enable;
+		};
+	};
+
+	/* GPIO_122 : NC */
+	msm_gpio_122: msm_gpio_122 {
+		mux {
+			pins = "gpio122";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio122";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_123 : BAROMETER_INT */
+	msm_gpio_123: msm_gpio_123 {
+		mux {
+			pins = "gpio123";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio123";
+			drive-strength = <2>;
+			bias-pull-down;
+			input-enable;
+		};
+	};
+
+	/* GPIO_124 : ACC_COVER_OPEN */
+	msm_gpio_124: msm_gpio_124 {
+		mux {
+			pins = "gpio124";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio124";
+			drive-strength = <2>;
+			bias-disable;
+			input-enable;
+		};
+	};
+
+	/* GPIO_125 : TS_INT_N */
+	msm_gpio_125: msm_gpio_125 {
+		mux {
+			pins = "gpio125";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio125";
+			drive-strength = <2>;
+			bias-pull-down;
+			input-enable;
+		};
+	};
+
+	/* GPIO_126 : NC */
+	msm_gpio_126: msm_gpio_126 {
+		mux {
+			pins = "gpio126";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio126";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_127 : GRFC3 */
+	/* Follow QTI */
+
+	/* GPIO_128 : USB_DETECT_EN */
+	msm_gpio_128: msm_gpio_128 {
+		mux {
+			pins = "gpio128";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio128";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_129 : NC */
+	msm_gpio_129: msm_gpio_129 {
+		mux {
+			pins = "gpio129";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio129";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_130 : QLINK_REQUEST */
+	/* Follow QTI */
+
+	/* GPIO_131 : QLINK_ENABLE */
+	/* Follow QTI */
+
+	/* GPIO_132 : GRFC2 */
+	/* Follow QTI */
+
+	/* GPIO_133 : NC */
+	msm_gpio_133: msm_gpio_133 {
+		mux {
+			pins = "gpio133";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio133";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	/* GPIO_134 : WMSS_RESET_N */
+	/* Follow QTI */
+
+	/* GPIO_135 : PA_INDICATOR_OR */
+	/* Follow QTI */
+
+	/* GPIO_136 : GRFC1 */
+	/* Follow QTI */
+
+	/* GPIO_137 : RFFE3_DATA */
+	/* Follow QTI */
+
+	/* GPIO_138 : RFFE3_CLK */
+	/* Follow QTI */
+
+	/* GPIO_139 : RFFE4_DATA */
+	/* Follow QTI */
+
+	/* GPIO_140 : RFFE4_CLK */
+	/* Follow QTI */
+
+	/* GPIO_141 : RFFE5_DATA */
+	/* Follow QTI */
+
+	/* GPIO_142 : RFFE5_CLK */
+	/* Follow QTI */
+
+	/* GPIO_143 : GNSS_EN */
+	/* Follow QTI */
+
+	/* GPIO_144 : MSS_LTE_COXM_TXD */
+	/* Follow QTI */
+
+	/* GPIO_145 : MSS_LTE_COXM_RXD */
+	/* Follow QTI */
+
+	/* GPIO_146 : RFFE2_DATA */
+	/* Follow QTI */
+
+	/* GPIO_147 : RFFE2_CLK */
+	/* Follow QTI */
+
+	/* GPIO_148 : RFFE1_DATA */
+	/* Follow QTI */
+
+	/* GPIO_149 : RFFE1_CLK */
+	/* Follow QTI */
+
+	mdss_touch_active: mdss_touch_active {
+		mux {
+			pins = "gpio125";
+			function = "gpio";
+		};
+		config {
+			pins = "gpio125";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+	};
+
+
+	mdss_touch_suspend: mdss_touch_suspend {
+		mux {
+			pins = "gpio125";
+			function = "gpio";
+		};
+		config {
+			pins = "gpio125";
+			drive-strength = <2>;
+			bias-pull-down;
+		};
+	};
+};
