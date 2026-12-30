@@ -52,12 +52,29 @@
 
 static int restart_mode;
 static void *restart_reason;
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+static int panic_to_recovery = 1;
+module_param(panic_to_recovery, int, 0644);
+#endif
 static bool scm_pmic_arbiter_disable_supported;
 static bool scm_deassert_ps_hold_supported;
 /* Download mode master kill-switch */
 static void __iomem *msm_ps_hold;
 static phys_addr_t tcsr_boot_misc_detect;
 static void scm_disable_sdi(void);
+
+static int in_panic;
+
+static int panic_prep_restart(struct notifier_block *this,
+			      unsigned long event, void *ptr)
+{
+	in_panic = 1;
+	return NOTIFY_DONE;
+}
+
+static struct notifier_block panic_blk = {
+	.notifier_call	= panic_prep_restart,
+};
 
 /*
  * Runtime could be only changed value once.
@@ -68,7 +85,6 @@ static void scm_disable_sdi(void);
 static int download_mode = 1;
 static struct kobject dload_kobj;
 static void *dload_type_addr;
-static int in_panic;
 static int dload_type = SCM_DLOAD_FULLDUMP;
 static void *dload_mode_addr;
 static bool dload_mode_enabled;
@@ -199,17 +215,6 @@ static struct kobj_type reset_ktype = {
 	.sysfs_ops	= &reset_sysfs_ops,
 };
 
-static int panic_prep_restart(struct notifier_block *this,
-			      unsigned long event, void *ptr)
-{
-	in_panic = 1;
-	return NOTIFY_DONE;
-}
-
-static struct notifier_block panic_blk = {
-	.notifier_call	= panic_prep_restart,
-};
-
 int scm_set_dload_mode(int arg1, int arg2)
 {
 	struct scm_desc desc = {
@@ -253,7 +258,7 @@ static bool get_dload_mode(void)
 	return dload_mode_enabled;
 }
 
-static void enable_emergency_dload_mode(void)
+static __maybe_unused void enable_emergency_dload_mode(void)
 {
 	int ret;
 
@@ -353,8 +358,6 @@ static void setup_dload_mode_support(void)
 
 	if (scm_is_call_available(SCM_SVC_BOOT, SCM_DLOAD_CMD) > 0)
 		scm_dload_supported = true;
-
-	atomic_notifier_chain_register(&panic_notifier_list, &panic_blk);
 
 	dload_mode_addr = map_prop_mem(DL_MODE_PROP);
 
@@ -529,7 +532,7 @@ static bool get_dload_mode(void)
 	return false;
 }
 
-static void enable_emergency_dload_mode(void)
+static __maybe_unused void enable_emergency_dload_mode(void)
 {
 	pr_err("dload mode is not enabled on target\n");
 }
@@ -604,6 +607,9 @@ static void msm_restart_prepare(const char *cmd)
 				(cmd != NULL && cmd[0] != '\0'));
 	}
 
+	if (in_panic)
+		need_warm_reset = true;
+
 	if (force_warm_reboot)
 		pr_info("Forcing a warm reset of the system\n");
 
@@ -613,6 +619,102 @@ static void msm_restart_prepare(const char *cmd)
 	else
 		qpnp_pon_system_pwr_off(PON_POWER_OFF_HARD_RESET);
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	if (in_panic) {
+		u32 prev_reason = restart_reason ?
+				  __raw_readl(restart_reason) : 0;
+
+		if (prev_reason != 0xABADF00D) {
+			if (panic_to_recovery) {
+				qpnp_pon_set_restart_reason(
+					PON_RESTART_REASON_OEM_F);
+				if (restart_reason)
+					__raw_writel(0x6f656d46,
+						     restart_reason);
+			} else {
+				if (restart_reason)
+					__raw_writel(0xC0DEDEAD,
+						     restart_reason);
+				qpnp_pon_set_restart_reason(
+					PON_RESTART_REASON_KERNEL_PANIC);
+			}
+		}
+	} else if (cmd != NULL) {
+		if (!strncmp(cmd, "bootloader", 10)) {
+			qpnp_pon_set_restart_reason(
+				PON_RESTART_REASON_BOOTLOADER);
+			if (restart_reason)
+				__raw_writel(0x77665500, restart_reason);
+		} else if (!strncmp(cmd, "recovery", 8)) {
+			qpnp_pon_set_restart_reason(
+				PON_RESTART_REASON_OEM_F);
+			if (restart_reason)
+				__raw_writel(0x6f656d46, restart_reason);
+		} else if (!strcmp(cmd, "rtc")) {
+			qpnp_pon_set_restart_reason(
+				PON_RESTART_REASON_RTC);
+			if (restart_reason)
+				__raw_writel(0x77665503, restart_reason);
+		} else if (!strcmp(cmd, "dm-verity device corrupted")) {
+			qpnp_pon_set_restart_reason(
+				PON_RESTART_REASON_DMVERITY_CORRUPTED);
+			if (restart_reason)
+				__raw_writel(0x77665508, restart_reason);
+		} else if (!strcmp(cmd, "dm-verity enforcing")) {
+			qpnp_pon_set_restart_reason(
+				PON_RESTART_REASON_DMVERITY_ENFORCE);
+			if (restart_reason)
+				__raw_writel(0x77665509, restart_reason);
+		} else if (!strcmp(cmd, "keys clear")) {
+			qpnp_pon_set_restart_reason(
+				PON_RESTART_REASON_KEYS_CLEAR);
+			if (restart_reason)
+				__raw_writel(0x7766550a, restart_reason);
+		} else if (!strncmp(cmd, "oem-", 4)) {
+			unsigned long code;
+			unsigned long reset_reason;
+			int ret;
+
+			ret = kstrtoul(cmd + 4, 16, &code);
+			if (!ret) {
+				reset_reason = code +
+					       PON_RESTART_REASON_OEM_MIN;
+				if (reset_reason > PON_RESTART_REASON_OEM_MAX ||
+				    reset_reason < PON_RESTART_REASON_OEM_MIN) {
+					pr_err("Invalid oem reset reason: %lx\n",
+					       reset_reason);
+				} else {
+					qpnp_pon_set_restart_reason(
+						reset_reason);
+					if ((code & 0xff) == 'N')
+						qpnp_pon_set_restart_reason(
+							PON_RESTART_REASON_SYSTEM);
+					else if ((code & 0xff) == 'S')
+						qpnp_pon_set_restart_reason(
+							PON_RESTART_REASON_XFL);
+					else if ((code & 0xff) == 'F')
+						qpnp_pon_set_restart_reason(
+							PON_RESTART_REASON_OEM_F);
+					else if ((code & 0xff) == 'P')
+						qpnp_pon_set_restart_reason(
+							PON_RESTART_REASON_OEM_P);
+					if (restart_reason)
+						__raw_writel(
+							0x6f656d00 | (code & 0xff),
+							restart_reason);
+				}
+			}
+		} else {
+			if (restart_reason)
+				__raw_writel(0x77665501, restart_reason);
+			qpnp_pon_set_restart_reason(PON_RESTART_REASON_UNKNOWN);
+		}
+	} else {
+		if (restart_reason)
+			__raw_writel(0x77665501, restart_reason);
+		qpnp_pon_set_restart_reason(PON_RESTART_REASON_UNKNOWN);
+	}
+#else
 	if (cmd != NULL) {
 		if (!strncmp(cmd, "bootloader", 10)) {
 			qpnp_pon_set_restart_reason(
@@ -656,6 +758,7 @@ static void msm_restart_prepare(const char *cmd)
 		qpnp_pon_set_restart_reason(PON_RESTART_REASON_REBOOT);
 		__raw_writel(0x776655AA, restart_reason);
 	}
+#endif
 
 	flush_cache_all();
 
@@ -719,6 +822,9 @@ static void do_msm_poweroff(void)
 	set_dload_mode(0);
 	scm_disable_sdi();
 	qpnp_pon_system_pwr_off(PON_POWER_OFF_SHUTDOWN);
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	qpnp_pon_set_restart_reason(PON_RESTART_REASON_NONE);
+#endif
 
 	halt_spmi_pmic_arbiter();
 	deassert_ps_hold();
@@ -733,6 +839,8 @@ static int msm_restart_probe(struct platform_device *pdev)
 	struct resource *mem;
 	struct device_node *np;
 	int ret = 0;
+
+	atomic_notifier_chain_register(&panic_notifier_list, &panic_blk);
 
 #ifdef CONFIG_QCOM_DLOAD_MODE
 	setup_dload_mode_support();
