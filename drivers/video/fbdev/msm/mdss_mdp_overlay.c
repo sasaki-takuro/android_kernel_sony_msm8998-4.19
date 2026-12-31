@@ -5435,6 +5435,10 @@ static int mdss_mdp_overlay_ioctl_handler(struct msm_fb_data_type *mfd,
 	struct msmfb_overlay_data data;
 	struct mdp_set_cfg cfg;
 
+#ifdef CONFIG_FB_MSM_MDSS_SPECIFIC_PANEL
+	if (mfd->spec_mfd.off_sts)
+		return 0;
+#endif /* CONFIG_FB_MSM_MDSS_SPECIFIC_PANEL */
 	switch (cmd) {
 	case MSMFB_MDP_PP:
 		ret = mdss_mdp_pp_ioctl(mfd, argp);
@@ -6418,8 +6422,13 @@ static void mdss_mdp_signal_retire_fence(struct msm_fb_data_type *mfd,
 	if (!mdp5_data->ctl || !mdp5_data->ctl->ops.remove_vsync_handler)
 		return;
 
-	__vsync_retire_signal(mfd, retire_cnt);
 	pr_debug("Signaled (%d) pending retire fence\n", retire_cnt);
+	if (!mdp5_data->ctl || !mdp5_data->ctl->mfd)
+		return;
+
+	if (!mdp5_data->ctl->ops.remove_vsync_handler)
+		return;
+	__vsync_retire_signal(mfd, retire_cnt);
 }
 
 int mdss_mdp_overlay_init(struct msm_fb_data_type *mfd)

@@ -2080,7 +2080,11 @@ static void mdss_mdp_hw_rev_caps_init(struct mdss_data_type *mdata)
 	/* prevent disable of prefill calculations */
 	mdata->min_prefill_lines = 0xffff;
 	/* clock gating feature is enabled by default */
+#ifdef CONFIG_FB_MSM_MDSS_SPECIFIC_PANEL
+	mdata->enable_gate = false;
+#else
 	mdata->enable_gate = true;
+#endif /* CONFIG_FB_MSM_MDSS_SPECIFIC_PANEL */
 	mdata->pixel_ram_size = 0;
 	mem_protect_sd_ctrl_id = MEM_PROTECT_SD_CTRL_FLAT;
 #ifdef CONFIG_DEBUG_FS
@@ -2634,6 +2638,9 @@ static int mdss_mdp_get_cmdline_config(struct platform_device *pdev)
 
 	len = strlen(mdss_mdp_panel);
 
+#ifdef CONFIG_FB_MSM_MDSS_SPECIFIC_PANEL
+	len = 0; /* temporary */
+#endif /* CONFIG_FB_MSM_MDSS_SPECIFIC_PANEL */
 	if (len > 0) {
 		rc = mdss_mdp_get_pan_cfg(pan_cfg);
 		if (!rc) {

@@ -427,24 +427,10 @@
 };
 
 /*
- * Phase 1 (# CONFIG_FB_MSM is not set): keep gdsc_mdss & gdsc_bimc_smmu powered
- * across late_initcall_sync(regulator_proxy_consumer_remove_all) while S1's
- * continuous splash MDSS AXI DMA is still active.
- */
-&gdsc_mdss {
-	regulator-always-on;
-};
-
-&gdsc_bimc_smmu {
-	regulator-always-on;
-};
-
-/*
- * Keep 4.19 native MDSS + DSI0 + WLED + LABIBB enabled with Sony panel/backlight
- * properties so S1 (X_Boot) initializes the panel + WLED splash cleanly.
- * Unused secondary/external display blocks remain disabled; in Phase 1 kernel
- * CONFIG_FB_MSM / CONFIG_SDE_ROTATOR are disabled so unported MDSS C drivers
- * do not disturb S1's panel state.
+ * Native MDSS + DSI0 + WLED + LABIBB with Sony panel/backlight properties:
+ * S1 (X_Boot) initializes the panel + WLED splash, and 4.19 FBDEV MDSS +
+ * Sony specific panel driver + SDE Rotator take over continuous splash cleanly.
+ * Unused secondary/external display & DRM SDE blocks remain disabled.
  */
 &soc {
 	dsi_panel_pwr_supply: dsi_panel_pwr_supply {
@@ -607,14 +593,12 @@
 	qcom,qpnp-labibb-mode = "lcd";
 
 	qcom,lab@de00 {
-		regulator-always-on;
 		interrupts = <0x3 0xde 0x0 IRQ_TYPE_LEVEL_LOW>,
 			     <0x3 0xde 0x1 IRQ_TYPE_EDGE_RISING>;
 		interrupt-names = "lab_vreg_not_ok_interrupt", "lab-vreg-ok";
 	};
 
 	qcom,ibb@dc00 {
-		regulator-always-on;
 		interrupts = <0x3 0xdc 0x0 IRQ_TYPE_LEVEL_HIGH>;
 		interrupt-names = "ibb_vreg_not_ok_interrupt";
 	};
@@ -657,7 +641,7 @@
 };
 
 &mdss_rotator {
-	status = "disabled";
+	status = "okay";
 };
 
 &mdss_dp_ctrl {
