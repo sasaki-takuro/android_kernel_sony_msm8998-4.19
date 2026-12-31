@@ -457,6 +457,9 @@ static int bluetooth_power(int on)
 	int rc = 0;
 	struct regulator *reg = NULL;
 
+	if (!bt_power_pdata)
+		return -ENODEV;
+
 	BT_PWR_DBG("on: %d", on);
 
 	if (on == 1) {
@@ -1035,6 +1038,7 @@ static int bt_power_probe(struct platform_device *pdev)
 
 free_pdata:
 	kfree(bt_power_pdata);
+	bt_power_pdata = NULL;
 	return ret;
 }
 
@@ -1048,6 +1052,7 @@ static int bt_power_remove(struct platform_device *pdev)
 		regulator_put(bt_power_pdata->bt_chip_pwd->reg);
 
 	kfree(bt_power_pdata);
+	bt_power_pdata = NULL;
 
 	return 0;
 }
@@ -1072,6 +1077,10 @@ int get_chipset_version(void)
 int bt_disable_asd(void)
 {
 	int rc = 0;
+
+	if (!bt_power_pdata)
+		return -ENODEV;
+
 	if (bt_power_pdata->bt_vdd_asd) {
 		BT_PWR_INFO("Disabling ASD regulator");
 		rc = bt_vreg_disable(bt_power_pdata->bt_vdd_asd);
@@ -1116,6 +1125,9 @@ static long bt_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
 	int ret = 0, pwr_cntrl = 0;
 	int chipset_version = 0;
+
+	if (!bt_power_pdata)
+		return -ENODEV;
 
 	switch (cmd) {
 	case BT_CMD_SLIM_TEST:

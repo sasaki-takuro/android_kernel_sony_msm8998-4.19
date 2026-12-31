@@ -149,7 +149,11 @@ struct platform_device *of_device_alloc(struct device_node *np,
 
 	dev->dev.of_node = of_node_get(np);
 	dev->dev.fwnode = &np->fwnode;
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	dev->dev.parent = parent;
+#else
 	dev->dev.parent = parent ? : &platform_bus;
+#endif
 
 	if (bus_id)
 		dev_set_name(&dev->dev, "%s", bus_id);
