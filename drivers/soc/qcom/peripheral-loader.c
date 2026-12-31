@@ -1240,8 +1240,10 @@ int pil_boot(struct pil_desc *desc)
 	bool hyp_assign = false;
 
 #ifdef CONFIG_ARCH_SONY_YOSHINO
-	/* Defer non-Phase-1 PIL subsystems until Phase 2 per-subsystem bring-up */
-	if (!desc->name || strcmp(desc->name, "ipa_fws") != 0)
+	/* Phase 2 Step 2-2: allow ipa_fws and GPU a540_zap; defer remaining PILs */
+	if (!desc->name ||
+	    (strcmp(desc->name, "ipa_fws") != 0 &&
+	     strcmp(desc->name, "a540_zap") != 0))
 		return -ENODEV;
 #endif
 
