@@ -711,3 +711,105 @@
 &qcom_seecom {
 	memory-region = <&qseecom_mem>;
 };
+
+/*
+ * BLSP1 QUP5 I2C: Synaptics ClearPad In-Cell touchscreen
+ * Ported from Linux 4.4 kernel/sony/msm8998:
+ * - arch/arm/boot/dts/qcom/msm8998-yoshino-common.dtsi
+ *   (Copyright (c) 2016 Sony Mobile Communications Inc.)
+ * - arch/arm/boot/dts/qcom/msm8998-v2.1.dtsi (355 kHz QUP dividers;
+ *   Copyright (c) 2016 The Linux Foundation.)
+ */
+&i2c_5 {
+	qcom,clk-freq-out = <355000>;
+	qcom,fs-clk-div = <32>;
+	qcom,high-time-clk-div = <16>;
+	status = "okay";
+
+#include "clearpad-ic-default-regoffset.dtsi"
+
+	synaptics_clearpad@2c {
+		compatible = "synaptics,clearpad";
+		reg = <0x2c>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <125 0x2>;
+		synaptics,irq_gpio = <&tlmm 125 0x00>;
+		post_probe_start = <0>;
+		synaptics,firmware_name = "touch_module_id_0x%02x.img";
+		flash_on_post_probe = <1>;
+		flip_config = <0>;
+		watchdog_enabled = <1>;
+		watchdog_delay_ms = <10000>;
+		charger_supported = <0>;
+		pen_supported = <0>;
+		glove_supported = <1>;
+		cover_supported = <1>;
+		touch_pressure_enabled = <1>;
+		touch_size_enabled = <0>;
+		touch_orientation_enabled = <0>;
+		preset_x_max = <2159>;
+		preset_y_max = <3839>;
+		preset_n_fingers = <10>;
+		/* Stamina Mode */
+		stamina_mode_supported = <0x80000000>;
+		/* F01_RMI_CTRL05: Doze Holdoff */
+		doze_default_time = <35>;
+		doze_glove_mode_time = <35>;
+		doze_cover_mode_time = <35>;
+		wakeup_gesture {
+			double_tap {
+				gesture_code = <0x0003>;
+				event_00 {
+					type = <2>; /* LOG */
+					message = "=== DOUBLE TAP ===";
+				};
+				event_01 {
+					type = <1>; /* KEY */
+					code = <531>; /* TOUCHPAD_ON */
+					down = <1>;
+				};
+				event_02 {
+					type = <1>; /* KEY */
+					code = <531>; /* TOUCHPAD_ON */
+					down = <0>;
+				};
+				event_03 {
+					type = <99>; /* END */
+				};
+			};
+		};
+		/* chip settings */
+		clearpad_default {
+			flash_default_timeout_ms = <20000>;
+			calibrate_on_fwflash = <0>;
+			calibration_supported = <0>;
+			hwreset_delay_for_powerup_ms = <220>;
+			interrupt_default_wait_ms = <1000>;
+			charger_only_delay_ms = <200>;
+		};
+		S3330 {
+			flash_default_timeout_ms = <20000>;
+			calibrate_on_fwflash = <0>;
+			calibration_supported = <0>;
+			hwreset_delay_for_powerup_ms = <220>;
+			interrupt_default_wait_ms = <1000>;
+			charger_only_delay_ms = <200>;
+		};
+		S332U {
+			flash_default_timeout_ms = <20000>;
+			calibrate_on_fwflash = <0>;
+			calibration_supported = <0>;
+			hwreset_delay_for_powerup_ms = <220>;
+			interrupt_default_wait_ms = <1000>;
+			charger_only_delay_ms = <200>;
+		};
+		S3500 {
+			flash_default_timeout_ms = <20000>;
+			calibrate_on_fwflash = <0>;
+			calibration_supported = <0>;
+			hwreset_delay_for_powerup_ms = <220>;
+			interrupt_default_wait_ms = <1000>;
+			charger_only_delay_ms = <16>;
+		};
+	};
+};

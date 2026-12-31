@@ -14,6 +14,23 @@
 	};
 };
 
+/*
+ * Ported from Linux 4.4 kernel/sony/msm8998:
+ * arch/arm/boot/dts/qcom/msm8998-yoshino-lilac_common.dtsi
+ * (Copyright (C) 2016 Sony Mobile Communications Inc.)
+ */
+&i2c_5 {
+	synaptics_clearpad@2c {
+		preset_x_max = <719>;
+		preset_y_max = <1279>;
+
+		stamina_mode_supported = <0x80000003>;
+		doze_default_time = <35>;
+		doze_glove_mode_time = <35>;
+		doze_cover_mode_time = <35>;
+	};
+};
+
 &mdss_dsi0_pll {
 	qcom,dsi-pll-ssc-en;
 	qcom,dsi-pll-ssc-mode = "down-spread";
