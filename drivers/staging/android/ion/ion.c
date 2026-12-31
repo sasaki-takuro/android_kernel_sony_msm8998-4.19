@@ -38,6 +38,10 @@
 #include "ion.h"
 #include "ion_secure_util.h"
 #include "compat_ion.h"
+#ifdef CONFIG_ION_LEGACY
+#include <asm/cacheflush.h>
+#include "ion_legacy.h"
+#endif
 
 static struct ion_device *internal_dev;
 static atomic_long_t total_heap_bytes;
@@ -1033,6 +1037,96 @@ static const struct dma_buf_ops dma_buf_ops = {
 	.vunmap = ion_dma_buf_vunmap,
 	.get_flags = ion_dma_buf_get_flags,
 };
+
+#ifdef CONFIG_ION_LEGACY
+/*
+ * Direct linear-map scatterlist cache maintenance for legacy ION_IOC_*_CACHES,
+ * matching Linux 4.4 ion_do_cache_op() / ion_pages_cache_ops() in
+ * drivers/staging/android/ion/msm/msm_ion.c
+ * (Copyright (c) 2011-2018, 2020, The Linux Foundation).
+ */
+int ion_legacy_sync_buffer(struct dma_buf *dmabuf, unsigned int offset,
+			   unsigned int length, unsigned int cmd)
+{
+	struct ion_buffer *buffer;
+	struct sg_table *table;
+	struct scatterlist *sg;
+	unsigned long off = offset;
+	unsigned long rem = length;
+	unsigned long len = 0;
+	int i, ret = 0;
+
+	if (!dmabuf || dmabuf->ops != &dma_buf_ops)
+		return -EINVAL;
+
+	switch (cmd) {
+	case ION_IOC_CLEAN_CACHES:
+	case ION_IOC_INV_CACHES:
+	case ION_IOC_CLEAN_INV_CACHES:
+		break;
+	default:
+		return -ENOTTY;
+	}
+
+	buffer = dmabuf->priv;
+	if (!buffer)
+		return -EINVAL;
+
+	if (!length)
+		return 0;
+
+	mutex_lock(&buffer->lock);
+	if (!hlos_accessible_buffer(buffer) ||
+	    !(buffer->flags & ION_FLAG_CACHED))
+		goto out_unlock;
+
+	table = buffer->sg_table;
+	if (IS_ERR_OR_NULL(table)) {
+		ret = -EINVAL;
+		goto out_unlock;
+	}
+
+	for_each_sg(table->sgl, sg, table->nents, i) {
+		unsigned long sg_offset, sg_left, size;
+		u8 *vaddr;
+
+		if (!sg_page(sg)) {
+			ret = -EINVAL;
+			break;
+		}
+
+		len += sg->length;
+		if (len <= off)
+			continue;
+
+		sg_left = len - off;
+		sg_offset = sg->length - sg_left;
+		size = (rem < sg_left) ? rem : sg_left;
+
+		vaddr = (u8 *)sg_virt(sg) + sg_offset;
+		switch (cmd) {
+		case ION_IOC_CLEAN_CACHES:
+			dmac_clean_range(vaddr, vaddr + size);
+			break;
+		case ION_IOC_INV_CACHES:
+			dmac_inv_range(vaddr, vaddr + size);
+			break;
+		case ION_IOC_CLEAN_INV_CACHES:
+			dmac_flush_range(vaddr, vaddr + size);
+			break;
+		}
+
+		off += size;
+		rem -= size;
+		if (rem == 0)
+			break;
+	}
+
+out_unlock:
+	mutex_unlock(&buffer->lock);
+	return ret;
+}
+#endif
 
 struct dma_buf *ion_alloc_dmabuf(size_t len, unsigned int heap_id_mask,
 				 unsigned int flags)

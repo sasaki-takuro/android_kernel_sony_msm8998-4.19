@@ -67,25 +67,29 @@ long ion_legacy_cache_ioctl(unsigned int cmd, ion_user_handle_t handle,
 			    int fd, unsigned int offset, unsigned int length)
 {
 	struct dma_buf *dmabuf;
-	enum dma_data_direction direction;
-	int buffer_fd = fd >= 0 ? fd : handle;
 	int ret;
 
 	switch (cmd) {
 	case ION_IOC_CLEAN_CACHES:
-		direction = DMA_TO_DEVICE;
-		break;
 	case ION_IOC_INV_CACHES:
-		direction = DMA_FROM_DEVICE;
-		break;
 	case ION_IOC_CLEAN_INV_CACHES:
-		direction = DMA_BIDIRECTIONAL;
 		break;
 	default:
 		return -ENOTTY;
 	}
 
-	dmabuf = dma_buf_get(buffer_fd);
+	/*
+	 * Prefer flush_data.handle (> 0) before flush_data.fd, matching Linux 4.4
+	 * msm_ion_custom_ioctl() in drivers/staging/android/ion/msm/msm_ion.c for
+	 * legacy vendor blobs that leave flush_data.fd uninitialized.
+	 */
+	if (handle > 0) {
+		dmabuf = dma_buf_get(handle);
+		if (IS_ERR(dmabuf) && fd >= 0 && fd != handle)
+			dmabuf = dma_buf_get(fd);
+	} else {
+		dmabuf = dma_buf_get(fd);
+	}
 	if (IS_ERR(dmabuf))
 		return PTR_ERR(dmabuf);
 
@@ -94,11 +98,7 @@ long ion_legacy_cache_ioctl(unsigned int cmd, ion_user_handle_t handle,
 		goto out;
 	}
 
-	ret = dma_buf_begin_cpu_access_partial(dmabuf, direction, offset,
-					       length);
-	if (!ret)
-		ret = dma_buf_end_cpu_access_partial(dmabuf, direction, offset,
-						     length);
+	ret = ion_legacy_sync_buffer(dmabuf, offset, length, cmd);
 out:
 	dma_buf_put(dmabuf);
 	return ret;
