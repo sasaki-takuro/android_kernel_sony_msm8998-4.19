@@ -6,6 +6,7 @@
  */
 
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/pinctrl/qcom,pmic-gpio.h>
 
 / {
 	reserved-memory {
@@ -811,5 +812,34 @@
 			interrupt_default_wait_ms = <1000>;
 			charger_only_delay_ms = <16>;
 		};
+	};
+};
+
+/*
+ * External LDO vibrator controlled via PMI8998 GPIO 5 (0xc400: VIB_LDO_EN).
+ * Ported from Linux 4.4 kernel/sony/msm8998:
+ * arch/arm/boot/dts/qcom/msm8998-yoshino-common.dtsi
+ * (Copyright (c) 2016 Sony Mobile Communications Inc.)
+ */
+&pmi8998_gpios {
+	vib_ldo_en_pin {
+		vib_ldo_en_default: vib_ldo_en_default {
+			pins = "gpio5";
+			function = "normal";
+			drive-push-pull;
+			bias-disable;
+			power-source = <0>;
+			qcom,drive-strength = <PMIC_GPIO_STRENGTH_LOW>;
+			output-low;
+		};
+	};
+};
+
+&soc {
+	ldo_vibrator {
+		compatible = "ldo-vibrator";
+		gpios = <&pmi8998_gpios 5 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&vib_ldo_en_default>;
 	};
 };
