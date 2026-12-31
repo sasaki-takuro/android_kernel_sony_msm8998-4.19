@@ -9,9 +9,6 @@ config QRTR
 	  protocol is used to communicate with services provided by other
 	  hardware blocks in the system.
 
-	  In order to do service lookups, a userspace daemon is required to
-	  maintain a service listing.
-
 if QRTR
 
 config QRTR_WAKEUP_MS

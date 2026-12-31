@@ -2120,16 +2120,27 @@ static int __init qrtr_proto_init(void)
 	if (rc) {
 		sock_unregister(qrtr_family.family);
 		proto_unregister(&qrtr_proto);
+		return rc;
 	}
 
 	qrtr_backup_init();
 
-	return rc;
+	rc = qrtr_ns_init();
+	if (rc) {
+		qrtr_backup_deinit();
+		rtnl_unregister(PF_QIPCRTR, RTM_NEWADDR);
+		sock_unregister(qrtr_family.family);
+		proto_unregister(&qrtr_proto);
+		return rc;
+	}
+
+	return 0;
 }
 postcore_initcall(qrtr_proto_init);
 
 static void __exit qrtr_proto_fini(void)
 {
+	qrtr_ns_remove();
 	rtnl_unregister(PF_QIPCRTR, RTM_NEWADDR);
 	sock_unregister(qrtr_family.family);
 	proto_unregister(&qrtr_proto);

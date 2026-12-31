@@ -1243,7 +1243,8 @@ int pil_boot(struct pil_desc *desc)
 	/* Phase 2 Step 2-2: allow ipa_fws and GPU a540_zap; defer remaining PILs */
 	if (!desc->name ||
 	    (strcmp(desc->name, "ipa_fws") != 0 &&
-	     strcmp(desc->name, "a540_zap") != 0))
+	     strcmp(desc->name, "a540_zap") != 0 &&
+	     strcmp(desc->name, "slpi") != 0))
 		return -ENODEV;
 #endif
 
