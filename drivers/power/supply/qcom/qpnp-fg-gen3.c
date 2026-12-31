@@ -5438,6 +5438,28 @@ static int fg_gen3_probe(struct platform_device *pdev)
 		}
 	}
 
+	mutex_init(&fg->bus_lock);
+	mutex_init(&fg->sram_rw_lock);
+	mutex_init(&fg->charge_full_lock);
+	mutex_init(&chip->cyc_ctr.lock);
+	mutex_init(&chip->cl.lock);
+	mutex_init(&chip->ttf.lock);
+	mutex_init(&fg->qnovo_esr_ctrl_lock);
+	spin_lock_init(&fg->suspend_lock);
+	spin_lock_init(&fg->awake_lock);
+	init_completion(&fg->soc_update);
+	init_completion(&fg->soc_ready);
+	INIT_DELAYED_WORK(&fg->profile_load_work, profile_load_work);
+	INIT_DELAYED_WORK(&chip->pl_enable_work, pl_enable_work);
+	INIT_WORK(&fg->status_change_work, status_change_work);
+	INIT_WORK(&fg->esr_sw_work, fg_esr_sw_work);
+	INIT_DELAYED_WORK(&chip->ttf_work, ttf_work);
+	INIT_DELAYED_WORK(&fg->sram_dump_work, sram_dump_work);
+	INIT_WORK(&fg->esr_filter_work, esr_filter_work);
+	alarm_init(&fg->esr_filter_alarm, ALARM_BOOTTIME,
+			fg_esr_filter_alarm_cb);
+	alarm_init(&fg->esr_sw_timer, ALARM_BOOTTIME, fg_esr_sw_timer);
+
 	chip->pl_disable_votable = find_votable("PL_DISABLE");
 	if (chip->pl_disable_votable == NULL) {
 		rc = -EPROBE_DEFER;
@@ -5476,27 +5498,6 @@ static int fg_gen3_probe(struct platform_device *pdev)
 			rc);
 		goto exit;
 	}
-
-	mutex_init(&fg->bus_lock);
-	mutex_init(&fg->sram_rw_lock);
-	mutex_init(&fg->charge_full_lock);
-	mutex_init(&chip->cyc_ctr.lock);
-	mutex_init(&chip->cl.lock);
-	mutex_init(&chip->ttf.lock);
-	mutex_init(&fg->qnovo_esr_ctrl_lock);
-	spin_lock_init(&fg->suspend_lock);
-	spin_lock_init(&fg->awake_lock);
-	init_completion(&fg->soc_update);
-	init_completion(&fg->soc_ready);
-	INIT_DELAYED_WORK(&fg->profile_load_work, profile_load_work);
-	INIT_DELAYED_WORK(&chip->pl_enable_work, pl_enable_work);
-	INIT_WORK(&fg->status_change_work, status_change_work);
-	INIT_WORK(&fg->esr_sw_work, fg_esr_sw_work);
-	INIT_DELAYED_WORK(&chip->ttf_work, ttf_work);
-	INIT_DELAYED_WORK(&fg->sram_dump_work, sram_dump_work);
-	INIT_WORK(&fg->esr_filter_work, esr_filter_work);
-	alarm_init(&fg->esr_filter_alarm, ALARM_BOOTTIME,
-			fg_esr_filter_alarm_cb);
 
 	fg_create_debugfs(fg);
 

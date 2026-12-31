@@ -791,12 +791,19 @@ static int pil_alloc_region(struct pil_priv *priv, phys_addr_t min_addr,
 		return 0;
 	}
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	if (align > SZ_4M)
+		aligned_size = ALIGN(max(size, mdt_size), SZ_4M);
+	else
+		aligned_size = ALIGN(max(size, mdt_size), SZ_1M);
+#else
 	if (align > SZ_4M)
 		aligned_size = ALIGN(size, SZ_4M);
 	else if (align > SZ_1M)
 		aligned_size = ALIGN(size, SZ_1M);
 	else
 		aligned_size = ALIGN(size, SZ_4K);
+#endif
 
 	priv->desc->attrs = 0;
 	priv->desc->attrs |= DMA_ATTR_SKIP_ZEROING | DMA_ATTR_NO_KERNEL_MAPPING;
@@ -1231,6 +1238,12 @@ int pil_boot(struct pil_desc *desc)
 	struct pil_priv *priv = desc->priv;
 	bool mem_protect = false;
 	bool hyp_assign = false;
+
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	/* Defer non-Phase-1 PIL subsystems until Phase 2 per-subsystem bring-up */
+	if (!desc->name || strcmp(desc->name, "ipa_fws") != 0)
+		return -ENODEV;
+#endif
 
 	ret = pil_notify_aop(desc, "on");
 	if (ret < 0) {

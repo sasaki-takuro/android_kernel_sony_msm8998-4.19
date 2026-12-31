@@ -762,6 +762,9 @@ static irqreturn_t wdog_bark_handler(int irq, void *dev_id)
 	if (wdog_dd->do_ipi_ping)
 		dump_cpu_alive_mask(wdog_dd);
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	panic("Watchdog bark triggered!");
+#endif
 	msm_trigger_wdog_bite();
 	return IRQ_HANDLED;
 }

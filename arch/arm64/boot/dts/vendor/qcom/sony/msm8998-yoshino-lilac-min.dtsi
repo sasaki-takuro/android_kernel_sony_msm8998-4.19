@@ -3,12 +3,51 @@
  * Sony Lilac / Lilac-DCM (SO-02K) Phase 1 minimal device tree overrides
  */
 
+#include "dsi-panel-lilac.dtsi"
+
 &soc {
 	somc_pinctrl: somc_pinctrl {
 		pinctrl-1 = <&msm_gpio_89 &msm_gpio_102 &msm_gpio_103 &msm_gpio_105
 			     &msm_gpio_106 &msm_gpio_107 &msm_gpio_115 &msm_gpio_127
 			     &msm_gpio_132 &msm_gpio_136>;
 		pinctrl-2 = <&msm_gpio_92>;
+	};
+};
+
+&mdss_dsi0_pll {
+	qcom,dsi-pll-ssc-en;
+	qcom,dsi-pll-ssc-mode = "down-spread";
+	qcom,ssc-frequency-hz = <31500>;
+	qcom,ssc-ppm = <5000>;
+};
+
+&mdss_dsi {
+	hw-config = "single_dsi";
+};
+
+&mdss_dsi0 {
+	qcom,dsi-pref-prim-pan = <&dsi_default_panel>;
+};
+
+&pmi8998_wled {
+	qcom,led-strings-list = [00 01];
+	qcom,string-cfg = <3>;
+	qcom,fs-curr-ua = <17500>;
+	qcom,fs-current-limit = <17500>;
+	somc,area_count_table_size = <21>;
+	somc,area_count_table = <0 137 273 410 546 683 819 956
+				 1092 1229 1365 1638 1911 2184 2457
+				 2730 3003 3276 3549 3822 4095>;
+	somc,init-br-ua = <8500>;
+};
+
+&labibb {
+	qcom,ibb@dc00 {
+		qcom,qpnp-ibb-slew-rate = <12000>;
+	};
+
+	qcom,lab@de00 {
+		qcom,qpnp-lab-slew-rate = <5000>;
 	};
 };
 
@@ -38,18 +77,26 @@
 };
 
 /*
- * 4.19 qpnp-fg-gen3.c uses of_find_node_by_name(fg->dev->of_node, "qcom,battery-data"),
- * so place qcom,battery-data directly inside &pmi8998_fg.
+ * 4.19 qpnp-fg-gen3.c calls of_find_node_by_name(fg->dev->of_node, "qcom,battery-data")
+ * (global DT depth-first search after /soc/.../qpnp,fg) while requiring every direct
+ * child of &pmi8998_fg to have an SPMI reg property. Place qcom,battery-data under
+ * &vendor (which follows /soc in msm8998.dtsi), matching 4.4.
  */
+&vendor {
+	yoshino_lilac_batterydata: qcom,battery-data {
+		qcom,batt-id-range-pct = <17>;
+		#include "fg-gen3-batterydata-lilac-send-4380mv-2729mah.dtsi"
+		#include "fg-gen3-batterydata-lilac-send-4357mv-2688mah.dtsi"
+		#include "fg-gen3-batterydata-lilac-send-4335mv-2647mah.dtsi"
+		#include "fg-gen3-batterydata-lilac-send-4297mv-2539mah.dtsi"
+		#include "fg-gen3-batterydata-lilac-send-4245mv-2425mah.dtsi"
+	};
+};
+
 &pmi8998_fg {
 	qcom,battery-data = <&yoshino_lilac_batterydata>;
 	qcom,fg-sys-term-current = <(-160)>;
 	qcom,fg-chg-term-current = <135>;
-
-	yoshino_lilac_batterydata: qcom,battery-data {
-		qcom,batt-id-range-pct = <17>;
-		#include "fg-gen3-batterydata-lilac-send-4380mv-2729mah.dtsi"
-	};
 };
 
 &tlmm {

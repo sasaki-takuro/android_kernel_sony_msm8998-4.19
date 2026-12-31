@@ -134,6 +134,16 @@ int fscrypt_prepare_key(struct fscrypt_prepared_key *prep_key,
 		return fscrypt_prepare_inline_crypt_key(prep_key,
 				raw_key, raw_key_size, is_hw_wrapped, ci);
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	if (S_ISREG(ci->ci_inode->i_mode) &&
+	    fscrypt_policy_contents_mode(&ci->ci_policy) ==
+	    FSCRYPT_MODE_PRIVATE) {
+		fscrypt_warn(ci->ci_inode,
+			     "Refusing software xts(aes) fallback for FSCRYPT_MODE_PRIVATE");
+		return -EINVAL;
+	}
+#endif
+
 	if (WARN_ON(is_hw_wrapped || raw_key_size != ci->ci_mode->keysize))
 		return -EINVAL;
 

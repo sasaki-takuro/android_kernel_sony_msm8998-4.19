@@ -27,6 +27,24 @@
 
 #define NUM_KEYSLOTS(hba) (hba->crypto_capabilities.config_count + 1)
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+/* MSM8998 Pie TZ reserves ICE keyslots 0 and 1 for FDE (valid FBE slots: 2..31) */
+#define SOMC_ICE_FBE_SLOT_OFFSET	2
+
+static inline unsigned int somc_ice_num_fbe_slots(struct ufs_hba *hba)
+{
+	int total = ufshcd_num_keyslots(hba);
+
+	return (total > SOMC_ICE_FBE_SLOT_OFFSET) ?
+		(unsigned int)(total - SOMC_ICE_FBE_SLOT_OFFSET) : 0;
+}
+
+static inline unsigned int somc_ice_to_hw_slot(unsigned int ksm_slot)
+{
+	return ksm_slot + SOMC_ICE_FBE_SLOT_OFFSET;
+}
+#endif
+
 static struct ufs_hba_crypto_variant_ops ufshcd_crypto_qti_variant_ops = {
 	.hba_init_crypto = ufshcd_crypto_qti_init_crypto,
 	.enable = ufshcd_crypto_qti_enable,
@@ -84,12 +102,17 @@ static int ufshcd_crypto_qti_keyslot_program(struct keyslot_manager *ksm,
 	int err = 0;
 	u8 data_unit_mask;
 	int crypto_alg_id;
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	unsigned int hw_slot = somc_ice_to_hw_slot(slot);
+#else
+	unsigned int hw_slot = slot;
+#endif
 
 	crypto_alg_id = ufshcd_crypto_cap_find(hba, key->crypto_mode,
 					       key->data_unit_size);
 
 	if (!ufshcd_is_crypto_enabled(hba) ||
-	    !ufshcd_keyslot_valid(hba, slot) ||
+	    !ufshcd_keyslot_valid(hba, hw_slot) ||
 	    !ice_cap_idx_valid(hba, crypto_alg_id))
 		return -EINVAL;
 
@@ -107,7 +130,7 @@ static int ufshcd_crypto_qti_keyslot_program(struct keyslot_manager *ksm,
 		goto out;
 	}
 
-	err = crypto_qti_keyslot_program(hba->crypto_vops->priv, key, slot,
+	err = crypto_qti_keyslot_program(hba->crypto_vops->priv, key, hw_slot,
 					data_unit_mask, crypto_alg_id);
 	if (err)
 		pr_err("%s: failed with error %d\n", __func__, err);
@@ -126,9 +149,14 @@ static int ufshcd_crypto_qti_keyslot_evict(struct keyslot_manager *ksm,
 {
 	int err = 0;
 	struct ufs_hba *hba = keyslot_manager_private(ksm);
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	unsigned int hw_slot = somc_ice_to_hw_slot(slot);
+#else
+	unsigned int hw_slot = slot;
+#endif
 
 	if (!ufshcd_is_crypto_enabled(hba) ||
-	    !ufshcd_keyslot_valid(hba, slot))
+	    !ufshcd_keyslot_valid(hba, hw_slot))
 		return -EINVAL;
 
 	pm_runtime_get_sync(hba->dev);
@@ -138,7 +166,7 @@ static int ufshcd_crypto_qti_keyslot_evict(struct keyslot_manager *ksm,
 		return err;
 	}
 
-	err = crypto_qti_keyslot_evict(hba->crypto_vops->priv, slot);
+	err = crypto_qti_keyslot_evict(hba->crypto_vops->priv, hw_slot);
 	if (err) {
 		pr_err("%s: failed with error %d\n",
 			__func__, err);
@@ -238,11 +266,23 @@ static int ufshcd_hba_init_crypto_qti_spec(struct ufs_hba *hba,
 			hba->crypto_cap_array[cap_idx].sdus_mask * 512;
 	}
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	if (!somc_ice_num_fbe_slots(hba)) {
+		err = -ENODEV;
+		goto out;
+	}
+	hba->ksm = keyslot_manager_create(hba->dev, somc_ice_num_fbe_slots(hba),
+					  ksm_ops,
+					  BLK_CRYPTO_FEATURE_STANDARD_KEYS |
+					  BLK_CRYPTO_FEATURE_WRAPPED_KEYS,
+					  crypto_modes_supported, hba);
+#else
 	hba->ksm = keyslot_manager_create(hba->dev, ufshcd_num_keyslots(hba),
 					  ksm_ops,
 					  BLK_CRYPTO_FEATURE_STANDARD_KEYS |
 					  BLK_CRYPTO_FEATURE_WRAPPED_KEYS,
 					  crypto_modes_supported, hba);
+#endif
 
 	if (!hba->ksm) {
 		err = -ENOMEM;
@@ -337,11 +377,19 @@ int ufshcd_crypto_qti_prep_lrbp_crypto(struct ufs_hba *hba,
 		 */
 		return -EINVAL;
 	}
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	if (!ufshcd_keyslot_valid(hba, somc_ice_to_hw_slot(bc->bc_keyslot)))
+		return -EINVAL;
+
+	lrbp->crypto_enable = true;
+	lrbp->crypto_key_slot = somc_ice_to_hw_slot(bc->bc_keyslot);
+#else
 	if (!ufshcd_keyslot_valid(hba, bc->bc_keyslot))
 		return -EINVAL;
 
 	lrbp->crypto_enable = true;
 	lrbp->crypto_key_slot = bc->bc_keyslot;
+#endif
 	if (bc->is_ext4) {
 		lrbp->data_unit_num = (u64)cmd->request->bio->bi_iter.bi_sector;
 		lrbp->data_unit_num >>= 3;

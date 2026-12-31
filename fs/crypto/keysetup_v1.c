@@ -304,7 +304,9 @@ static int setup_v1_file_key_derived(struct fscrypt_info *ci,
 {
 	u8 *derived_key = NULL;
 	int err;
+#ifndef CONFIG_ARCH_SONY_YOSHINO
 	int i;
+#endif
 	union {
 		u8 bytes[FSCRYPT_MAX_HW_WRAPPED_KEY_SIZE];
 		u32 words[FSCRYPT_MAX_HW_WRAPPED_KEY_SIZE / sizeof(u32)];
@@ -349,8 +351,10 @@ static int setup_v1_file_key_derived(struct fscrypt_info *ci,
 		memcpy(key_new.bytes, raw_master_key, ci->ci_mode->keysize);
 #endif
 
+#ifndef CONFIG_ARCH_SONY_YOSHINO
 		for (i = 0; i < ARRAY_SIZE(key_new.words); i++)
 			__cpu_to_be32s(&key_new.words[i]);
+#endif
 
 		err = setup_v1_file_key_direct(ci, key_new.bytes);
 

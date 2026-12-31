@@ -14,12 +14,119 @@
  */
 
 #include <linux/module.h>
+#include <linux/string.h>
 #include <asm/cacheflush.h>
 #include <soc/qcom/scm.h>
 #include <soc/qcom/qtee_shmbridge.h>
 #include <linux/crypto-qti-common.h>
 #include "crypto-qti-platform.h"
 #include "crypto-qti-tz.h"
+
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+#include <linux/bitops.h>
+#include <linux/delay.h>
+#include <linux/io.h>
+#include <linux/mutex.h>
+#include "crypto-qti-ice-regs.h"
+
+/*
+ * MSM8998 Android 9 Pie TZ (QSEE v0x1001000) implements legacy 4.4 PFK ICE SMCs
+ * (TZ_ES_SET_ICE_KEY = 0x2, TZ_ES_INVALIDATE_ICE_KEY = 0x3) with slots 0..1
+ * reserved for FDE and valid FBE slots in 2..31.
+ */
+#define TZ_ES_SET_ICE_KEY		0x2
+#define TZ_ES_INVALIDATE_ICE_KEY	0x3
+#define MIN_ICE_KEY_INDEX		2
+#define MAX_ICE_KEY_INDEX		31
+#define LEGACY_ICE_KEY_SIZE		32
+#define LEGACY_ICE_SALT_SIZE		32
+#define LEGACY_ICE_SALT_OFFSET		64
+#define LEGACY_ICE_SHM_SIZE		128
+
+#define TZ_ES_SET_ICE_KEY_ID \
+	TZ_SYSCALL_CREATE_SMC_ID(TZ_OWNER_SIP, TZ_SVC_ES, TZ_ES_SET_ICE_KEY)
+
+#define TZ_ES_INVALIDATE_ICE_KEY_ID \
+	TZ_SYSCALL_CREATE_SMC_ID(TZ_OWNER_SIP, TZ_SVC_ES, \
+				 TZ_ES_INVALIDATE_ICE_KEY)
+
+#define TZ_ES_SET_ICE_KEY_PARAM_ID \
+	TZ_SYSCALL_CREATE_PARAM_ID_5( \
+		TZ_SYSCALL_PARAM_TYPE_VAL, \
+		TZ_SYSCALL_PARAM_TYPE_BUF_RW, TZ_SYSCALL_PARAM_TYPE_VAL, \
+		TZ_SYSCALL_PARAM_TYPE_BUF_RW, TZ_SYSCALL_PARAM_TYPE_VAL)
+
+#define TZ_ES_INVALIDATE_ICE_KEY_PARAM_ID \
+	TZ_SYSCALL_CREATE_PARAM_ID_1(TZ_SYSCALL_PARAM_TYPE_VAL)
+
+#define SOMC_GCC_UFS_AXI_CBCR_PHYS		0x00175008UL
+#define SOMC_GCC_UFS_ICE_CORE_CBCR_PHYS		0x0017600cUL
+#define SOMC_CBCR_CLK_ENABLE			BIT(0)
+#define SOMC_CBCR_HW_CTL			BIT(1)
+#define SOMC_CBCR_CLK_OFF			BIT(31)
+
+static DEFINE_MUTEX(somc_ice_cbcr_lock);
+static void __iomem *somc_ice_cbcr_base;
+static void __iomem *somc_axi_cbcr_base;
+
+static int somc_ensure_ufs_ice_clks_ungated(
+		struct crypto_vops_qti_entry *ice_entry)
+{
+	int wait;
+	u32 val, ice_after = 0xffffffffU, axi_after = 0xffffffffU;
+
+	mutex_lock(&somc_ice_cbcr_lock);
+	if (!somc_ice_cbcr_base)
+		somc_ice_cbcr_base = ioremap(SOMC_GCC_UFS_ICE_CORE_CBCR_PHYS, 4);
+	if (!somc_axi_cbcr_base)
+		somc_axi_cbcr_base = ioremap(SOMC_GCC_UFS_AXI_CBCR_PHYS, 4);
+
+	if (somc_axi_cbcr_base) {
+		val = readl_relaxed(somc_axi_cbcr_base);
+		if ((val & SOMC_CBCR_HW_CTL) || !(val & SOMC_CBCR_CLK_ENABLE)) {
+			val = (val & ~SOMC_CBCR_HW_CTL) | SOMC_CBCR_CLK_ENABLE;
+			writel_relaxed(val, somc_axi_cbcr_base);
+			mb();
+		}
+		for (wait = 0; wait < 200; wait++) {
+			val = readl_relaxed(somc_axi_cbcr_base);
+			if (!(val & SOMC_CBCR_CLK_OFF))
+				break;
+			udelay(1);
+		}
+		axi_after = val;
+	}
+
+	if (somc_ice_cbcr_base) {
+		val = readl_relaxed(somc_ice_cbcr_base);
+		if ((val & SOMC_CBCR_HW_CTL) || !(val & SOMC_CBCR_CLK_ENABLE)) {
+			val = (val & ~SOMC_CBCR_HW_CTL) | SOMC_CBCR_CLK_ENABLE;
+			writel_relaxed(val, somc_ice_cbcr_base);
+			mb();
+		}
+		for (wait = 0; wait < 200; wait++) {
+			val = readl_relaxed(somc_ice_cbcr_base);
+			if (!(val & SOMC_CBCR_CLK_OFF))
+				break;
+			udelay(1);
+		}
+		ice_after = val;
+	}
+	mutex_unlock(&somc_ice_cbcr_lock);
+
+	if ((ice_after & SOMC_CBCR_CLK_OFF) ||
+	    (axi_after & SOMC_CBCR_CLK_OFF)) {
+		pr_err("%s: UFS ICE clocks gated (ice_cbcr=0x%08x axi_cbcr=0x%08x)\n",
+		       __func__, ice_after, axi_after);
+		return -ETIMEDOUT;
+	}
+
+	if (ice_entry && ice_entry->icemmio_base)
+		(void)ice_readl(ice_entry, ICE_REGS_VERSION);
+
+	return 0;
+}
+#endif
 
 unsigned int storage_type = SDCC_CE;
 
@@ -33,12 +140,57 @@ int crypto_qti_program_key(struct crypto_vops_qti_entry *ice_entry,
 	char *tzbuf = NULL;
 	struct qtee_shm shm;
 	struct scm_desc desc = {0};
+#ifndef CONFIG_ARCH_SONY_YOSHINO
 	int i;
 	union {
 		u8 bytes[BLK_CRYPTO_MAX_WRAPPED_KEY_SIZE];
 		u32 words[BLK_CRYPTO_MAX_WRAPPED_KEY_SIZE / sizeof(u32)];
 	} key_new;
+#endif
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	if (slot < MIN_ICE_KEY_INDEX || slot > MAX_ICE_KEY_INDEX) {
+		pr_err("%s: Invalid legacy ICE slot %u\n", __func__, slot);
+		return -EINVAL;
+	}
+	if (key->size != (LEGACY_ICE_KEY_SIZE + LEGACY_ICE_SALT_SIZE)) {
+		pr_err("%s: Unexpected key size %u for legacy ICE\n",
+		       __func__, key->size);
+		return -EINVAL;
+	}
+
+	err = qtee_shmbridge_allocate_shm(LEGACY_ICE_SHM_SIZE, &shm);
+	if (err)
+		return -ENOMEM;
+
+	tzbuf = shm.vaddr;
+	memset(tzbuf, 0, LEGACY_ICE_SHM_SIZE);
+	memcpy(tzbuf, key->raw, LEGACY_ICE_KEY_SIZE);
+	memcpy(tzbuf + LEGACY_ICE_SALT_OFFSET,
+	       key->raw + LEGACY_ICE_KEY_SIZE, LEGACY_ICE_SALT_SIZE);
+	dmac_flush_range(tzbuf, tzbuf + LEGACY_ICE_SHM_SIZE);
+
+	smc_id = TZ_ES_SET_ICE_KEY_ID;
+	desc.arginfo = TZ_ES_SET_ICE_KEY_PARAM_ID;
+	desc.args[0] = slot;
+	desc.args[1] = shm.paddr;
+	desc.args[2] = LEGACY_ICE_KEY_SIZE;
+	desc.args[3] = shm.paddr + LEGACY_ICE_SALT_OFFSET;
+	desc.args[4] = LEGACY_ICE_SALT_SIZE;
+
+	err = somc_ensure_ufs_ice_clks_ungated(ice_entry);
+	if (!err) {
+		err = scm_call2(smc_id, &desc);
+		if (err)
+			pr_err("%s: Legacy TZ_ES_SET_ICE_KEY error: %d slot %u\n",
+			       __func__, err, slot);
+	}
+
+	memzero_explicit(tzbuf, LEGACY_ICE_SHM_SIZE);
+	qtee_shmbridge_free_shm(&shm);
+
+	return err;
+#else
 	err = qtee_shmbridge_allocate_shm(key->size, &shm);
 	if (err)
 		return -ENOMEM;
@@ -72,6 +224,7 @@ int crypto_qti_program_key(struct crypto_vops_qti_entry *ice_entry,
 	qtee_shmbridge_free_shm(&shm);
 
 	return err;
+#endif
 }
 
 int crypto_qti_invalidate_key(
@@ -81,6 +234,26 @@ int crypto_qti_invalidate_key(
 	uint32_t smc_id = 0;
 	struct scm_desc desc = {0};
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	if (slot < MIN_ICE_KEY_INDEX || slot > MAX_ICE_KEY_INDEX) {
+		pr_err("%s: Invalid legacy ICE slot %u\n", __func__, slot);
+		return -EINVAL;
+	}
+
+	smc_id = TZ_ES_INVALIDATE_ICE_KEY_ID;
+	desc.arginfo = TZ_ES_INVALIDATE_ICE_KEY_PARAM_ID;
+	desc.args[0] = slot;
+
+	err = somc_ensure_ufs_ice_clks_ungated(ice_entry);
+	if (err)
+		return err;
+
+	err = scm_call2(smc_id, &desc);
+	if (err)
+		pr_err("%s: Legacy TZ_ES_INVALIDATE_ICE_KEY error: %d slot %u\n",
+		       __func__, err, slot);
+	return err;
+#else
 	smc_id = TZ_ES_INVALIDATE_ICE_KEY_CE_TYPE_ID;
 
 	desc.arginfo = TZ_ES_INVALIDATE_ICE_KEY_CE_TYPE_PARAM_ID;
@@ -91,6 +264,7 @@ int crypto_qti_invalidate_key(
 	if (err)
 		pr_err("%s:SCM call Error: 0x%x\n", __func__, err);
 	return err;
+#endif
 }
 
 int crypto_qti_tz_raw_secret(const u8 *wrapped_key,

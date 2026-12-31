@@ -115,9 +115,17 @@ int fscrypt_select_encryption_impl(struct fscrypt_info *ci,
 		return 0;
 
 	/* The filesystem must be mounted with -o inlinecrypt */
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	if (fscrypt_policy_contents_mode(&ci->ci_policy) !=
+	    FSCRYPT_MODE_PRIVATE &&
+	    (!sb->s_cop->inline_crypt_enabled ||
+	     !sb->s_cop->inline_crypt_enabled(sb)))
+		return 0;
+#else
 	if (!sb->s_cop->inline_crypt_enabled ||
 	    !sb->s_cop->inline_crypt_enabled(sb))
 		return 0;
+#endif
 
 	/*
 	 * When a page contains multiple logically contiguous filesystem blocks,
@@ -137,11 +145,21 @@ int fscrypt_select_encryption_impl(struct fscrypt_info *ci,
 	 * blk-crypto-fallback, or by hardware on all the filesystem's devices.
 	 */
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	if (IS_ENABLED(CONFIG_BLK_INLINE_ENCRYPTION_FALLBACK) &&
+	    !is_hw_wrapped_key &&
+	    fscrypt_policy_contents_mode(&ci->ci_policy) !=
+	    FSCRYPT_MODE_PRIVATE) {
+		ci->ci_inlinecrypt = true;
+		return 0;
+	}
+#else
 	if (IS_ENABLED(CONFIG_BLK_INLINE_ENCRYPTION_FALLBACK) &&
 	    !is_hw_wrapped_key) {
 		ci->ci_inlinecrypt = true;
 		return 0;
 	}
+#endif
 
 	num_devs = fscrypt_get_num_devices(sb);
 	devs = kmalloc_array(num_devs, sizeof(*devs), GFP_NOFS);

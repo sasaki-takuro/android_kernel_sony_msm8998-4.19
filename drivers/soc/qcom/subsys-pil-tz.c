@@ -614,6 +614,44 @@ static int pil_init_image_trusted(struct pil_desc *pil,
 	void *mdata_buf;
 	int ret;
 	struct scm_desc desc = {0};
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	dma_addr_t dma_mdata_phys;
+	unsigned long attrs = DMA_ATTR_STRONGLY_ORDERED;
+	struct device dev = {0};
+
+	if (d->subsys_desc.no_auth)
+		return 0;
+
+	ret = scm_pas_enable_bw();
+	if (ret)
+		return ret;
+
+	arch_setup_dma_ops(&dev, 0, 0, NULL, false);
+	dev.coherent_dma_mask = DMA_BIT_MASK(32);
+	dev.dma_mask = &dev.coherent_dma_mask;
+	mdata_buf = dma_alloc_attrs(&dev, size, &dma_mdata_phys, GFP_KERNEL,
+				    attrs);
+	if (!mdata_buf) {
+		dev_err(pil->dev, "scm-pas: Allocation for metadata failed.\n");
+		scm_pas_disable_bw();
+		return -ENOMEM;
+	}
+
+	memcpy(mdata_buf, metadata, size);
+
+	desc.args[0] = d->pas_id;
+	desc.args[1] = dma_mdata_phys;
+	desc.arginfo = SCM_ARGS(2, SCM_VAL, SCM_RW);
+	ret = scm_call2(SCM_SIP_FNID(SCM_SVC_PIL, PAS_INIT_IMAGE_CMD),
+			&desc);
+	scm_ret = desc.ret[0];
+
+	dma_free_attrs(&dev, size, mdata_buf, dma_mdata_phys, attrs);
+	scm_pas_disable_bw();
+	if (ret)
+		return ret;
+	return scm_ret;
+#else
 	struct pil_map_fw_info map_fw_info = {
 		.attrs = pil->attrs,
 		.region = region,
@@ -650,6 +688,7 @@ static int pil_init_image_trusted(struct pil_desc *pil,
 	if (ret)
 		return ret;
 	return scm_ret;
+#endif
 }
 
 static int pil_mem_setup_trusted(struct pil_desc *pil, phys_addr_t addr,

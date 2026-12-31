@@ -15,7 +15,6 @@
 #include <linux/module.h>
 #include <linux/reboot.h>
 #include <linux/pm.h>
-#include <linux/delay.h>
 #include <linux/input/qpnp-power-on.h>
 #include <linux/of_address.h>
 
@@ -31,6 +30,8 @@
 #define SCM_IO_DISABLE_PMIC_ARBITER	1
 #define SCM_IO_DEASSERT_PS_HOLD		2
 #define SCM_WDOG_DEBUG_BOOT_PART	0x9
+#define SCM_DLOAD_CMD			0x10
+#define DL_MODE_PROP "qcom,msm-imem-download_mode"
 #ifdef CONFIG_QCOM_DLOAD_MODE
 #define EMERGENCY_DLOAD_MAGIC1    0x322A4F99
 #define EMERGENCY_DLOAD_MAGIC2    0xC67E4350
@@ -38,11 +39,9 @@
 #define EMMC_DLOAD_TYPE		0x2
 #define SCM_DLOAD_FULLDUMP		0X10
 #define SCM_EDLOAD_MODE			0X01
-#define SCM_DLOAD_CMD			0x10
 #define SCM_DLOAD_MINIDUMP		0X20
 #define SCM_DLOAD_BOTHDUMPS	(SCM_DLOAD_MINIDUMP | SCM_DLOAD_FULLDUMP)
 
-#define DL_MODE_PROP "qcom,msm-imem-download_mode"
 #define EDL_MODE_PROP "qcom,msm-imem-emergency_download_mode"
 #define IMEM_DL_TYPE_PROP "qcom,msm-imem-dload-type"
 #endif
@@ -521,10 +520,55 @@ static ssize_t store_dload_mode(struct kobject *kobj, struct attribute *attr,
 
 #else /* !CONFIG_QCOM_DLOAD_MODE */
 
+static void __iomem *dload_mode_addr;
+static bool scm_dload_supported;
+
+static void setup_dload_mode_support(void)
+{
+	struct device_node *np;
+
+	if (scm_is_call_available(SCM_SVC_BOOT, SCM_DLOAD_CMD) > 0)
+		scm_dload_supported = true;
+
+	np = of_find_compatible_node(NULL, NULL, DL_MODE_PROP);
+	if (np) {
+		dload_mode_addr = of_iomap(np, 0);
+		of_node_put(np);
+	}
+}
+
+static void free_dload_mode_mem(void)
+{
+	if (dload_mode_addr) {
+		iounmap(dload_mode_addr);
+		dload_mode_addr = NULL;
+	}
+}
+
 static void set_dload_mode(int on)
 {
-	if (tcsr_boot_misc_detect)
+	int ret = 0;
+
+	if (dload_mode_addr) {
+		__raw_writel(0, dload_mode_addr);
+		__raw_writel(0, dload_mode_addr + sizeof(unsigned int));
+		mb();
+	}
+
+	if (scm_dload_supported) {
+		struct scm_desc desc = {
+			.args[0] = 0,
+			.args[1] = 0,
+			.arginfo = SCM_ARGS(2),
+		};
+
+		ret = scm_call2_atomic(SCM_SIP_FNID(SCM_SVC_BOOT,
+						    SCM_DLOAD_CMD), &desc);
+		if (ret)
+			pr_err("Failed to clear secure DLOAD mode: %d\n", ret);
+	} else if (tcsr_boot_misc_detect) {
 		scm_io_write(tcsr_boot_misc_detect, 0);
+	}
 }
 
 static bool get_dload_mode(void)
@@ -842,9 +886,7 @@ static int msm_restart_probe(struct platform_device *pdev)
 
 	atomic_notifier_chain_register(&panic_notifier_list, &panic_blk);
 
-#ifdef CONFIG_QCOM_DLOAD_MODE
 	setup_dload_mode_support();
-#endif
 
 	np = of_find_compatible_node(NULL, NULL,
 				"qcom,msm-imem-restart_reason");
@@ -907,9 +949,7 @@ static int msm_restart_probe(struct platform_device *pdev)
 	return 0;
 
 err_restart_reason:
-#ifdef CONFIG_QCOM_DLOAD_MODE
 	free_dload_mode_mem();
-#endif
 	return ret;
 }
 
@@ -932,3 +972,21 @@ static int __init msm_restart_init(void)
 	return platform_driver_register(&msm_restart_driver);
 }
 pure_initcall(msm_restart_init);
+
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+/*
+ * Re-apply PON_POWER_OFF_WARM_RESET (+ OEM_F fallback when panic_to_recovery
+ * is enabled) after qpnp-power-on probes at device_initcall, since
+ * sys_reset_dev is still NULL when msm_restart_probe runs earlier.
+ */
+static int __init somc_prime_pon_warm_reboot(void)
+{
+	if (force_warm_reboot) {
+		qpnp_pon_system_pwr_off(PON_POWER_OFF_WARM_RESET);
+		if (panic_to_recovery)
+			qpnp_pon_set_restart_reason(PON_RESTART_REASON_OEM_F);
+	}
+	return 0;
+}
+late_initcall(somc_prime_pon_warm_reboot);
+#endif

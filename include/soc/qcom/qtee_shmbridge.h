@@ -21,6 +21,7 @@ struct qtee_shm {
 	size_t size;
 };
 
+#ifdef CONFIG_QTEE_SHM_BRIDGE
 /**
  * Check whether shmbridge mechanism is enabled in HYP or not
  *
@@ -86,5 +87,76 @@ int32_t qtee_shmbridge_allocate_shm(size_t size, struct qtee_shm *shm);
  *
  */
 void qtee_shmbridge_free_shm(struct qtee_shm *shm);
+
+#else /* !CONFIG_QTEE_SHM_BRIDGE */
+
+#include <linux/err.h>
+#include <linux/gfp.h>
+#include <linux/irqflags.h>
+#include <linux/mm.h>
+#include <linux/preempt.h>
+#include <asm/io.h>
+
+static inline bool qtee_shmbridge_is_enabled(void)
+{
+	return false;
+}
+
+static inline int32_t qtee_shmbridge_query(phys_addr_t paddr)
+{
+	return 0;
+}
+
+static inline int32_t qtee_shmbridge_register(
+		phys_addr_t paddr,
+		size_t size,
+		uint32_t *ns_vmid_list,
+		uint32_t *ns_vm_perm_list,
+		uint32_t ns_vmid_num,
+		uint32_t tz_perm,
+		uint64_t *handle)
+{
+	if (handle)
+		*handle = 0;
+	return 0;
+}
+
+static inline int32_t qtee_shmbridge_deregister(uint64_t handle)
+{
+	return 0;
+}
+
+static inline int32_t qtee_shmbridge_allocate_shm(size_t size,
+						  struct qtee_shm *shm)
+{
+	unsigned long va;
+	gfp_t gfp;
+
+	if (IS_ERR_OR_NULL(shm) || !size)
+		return -EINVAL;
+
+	size = PAGE_ALIGN(size);
+	gfp = (in_atomic() || irqs_disabled()) ? GFP_ATOMIC : GFP_NOIO;
+	gfp &= ~GFP_ZONEMASK;
+	/* MSM8998 Pie QSEE/TZ expects 32-bit (< 4 GiB) physical addresses */
+	va = __get_free_pages(gfp | __GFP_DMA32 | __GFP_ZERO, get_order(size));
+	if (!va)
+		return -ENOMEM;
+
+	shm->vaddr = (void *)va;
+	shm->paddr = virt_to_phys((void *)va);
+	shm->size = size;
+	return 0;
+}
+
+static inline void qtee_shmbridge_free_shm(struct qtee_shm *shm)
+{
+	if (IS_ERR_OR_NULL(shm) || !shm->vaddr || !shm->size)
+		return;
+	free_pages((unsigned long)shm->vaddr, get_order(shm->size));
+	shm->vaddr = NULL;
+}
+
+#endif /* CONFIG_QTEE_SHM_BRIDGE */
 
 #endif /*__QTEE_SHMBRIDGE_H__*/

@@ -9,6 +9,14 @@
 
 / {
 	reserved-memory {
+		/* Replace upstream 0x9d600000 splash carveout with Sony S1 0x9d400000 */
+		/delete-node/ splash_region@9d600000;
+
+		cont_splash_mem: splash_region@9d400000 {
+			reg = <0x0 0x9d400000 0x0 0x2400000>;
+			label = "cont_splash_mem";
+		};
+
 		debug_region: debug_region@ffb00000 {
 			compatible = "removed-dma-pool";
 			no-map;
@@ -17,18 +25,17 @@
 
 		/*
 		 * 4.19 fs/pstore/ram.c + drivers/of/platform.c:
-		 * Direct child of /reserved-memory with compatible = "ramoops"
-		 * and 1-cell u32 size properties (same 0xffc00000 region as 4.4).
+		 * Match 4.4 Recovery's 0xffc00000 layout and ecc: 0/0 (ecc-size = 0).
 		 */
 		pstore_reserve_mem: ramoops@ffc00000 {
-			compatible = "ramoops";
+			compatible = "removed-dma-pool", "ramoops";
 			no-map;
 			reg = <0x0 0xffc00000 0x0 0x200000>;
 			record-size = <0x20000>;
 			console-size = <0x80000>;
 			ftrace-size = <0x0>;
 			pmsg-size = <0x80000>;
-			ecc-size = <0x10>;
+			ecc-size = <0x0>;
 		};
 	};
 };
@@ -354,6 +361,7 @@
 &pm8998_l14 {
 	regulator-min-microvolt = <1800000>;
 	regulator-max-microvolt = <1800000>;
+	regulator-always-on;
 	status = "okay";
 };
 
@@ -376,6 +384,7 @@
 &pm8998_l28 {
 	regulator-min-microvolt = <3000000>;
 	regulator-max-microvolt = <3000000>;
+	regulator-always-on;
 	status = "okay";
 };
 
@@ -403,4 +412,318 @@
 	qcom,fg-jeita-hyst-temp = <2>;
 	qcom,cycle-counter-en;
 	qcom,hold-soc-while-full;
+};
+
+/* Prime PM8998 PON for warm reset at restart probe so DRAM ramoops survives */
+&soc {
+	restart@10ac000 {
+		qcom,force-warm-reboot;
+	};
+};
+
+/* Match 4.4 Yoshino watchdog bark margin (12s vs 10s pet) */
+&wdog {
+	qcom,bark-time = <12000>;
+};
+
+/*
+ * Phase 1 (# CONFIG_FB_MSM is not set): keep gdsc_mdss & gdsc_bimc_smmu powered
+ * across late_initcall_sync(regulator_proxy_consumer_remove_all) while S1's
+ * continuous splash MDSS AXI DMA is still active.
+ */
+&gdsc_mdss {
+	regulator-always-on;
+};
+
+&gdsc_bimc_smmu {
+	regulator-always-on;
+};
+
+/*
+ * Keep 4.19 native MDSS + DSI0 + WLED + LABIBB enabled with Sony panel/backlight
+ * properties so S1 (X_Boot) initializes the panel + WLED splash cleanly.
+ * Unused secondary/external display blocks remain disabled; in Phase 1 kernel
+ * CONFIG_FB_MSM / CONFIG_SDE_ROTATOR are disabled so unported MDSS C drivers
+ * do not disturb S1's panel state.
+ */
+&soc {
+	dsi_panel_pwr_supply: dsi_panel_pwr_supply {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		qcom,panel-supply-entry@0 {
+			reg = <0>;
+			qcom,supply-name = "vddio";
+			qcom,supply-min-voltage = <1800000>;
+			qcom,supply-max-voltage = <1800000>;
+			qcom,supply-enable-load = <100000>;
+			qcom,supply-disable-load = <100>;
+		};
+
+		qcom,panel-supply-entry@1 {
+			reg = <1>;
+			qcom,supply-name = "lab";
+			qcom,supply-min-voltage = <4600000>;
+			qcom,supply-max-voltage = <6000000>;
+			qcom,supply-enable-load = <100000>;
+			qcom,supply-disable-load = <100>;
+		};
+
+		qcom,panel-supply-entry@2 {
+			reg = <2>;
+			qcom,supply-name = "ibb";
+			qcom,supply-min-voltage = <4600000>;
+			qcom,supply-max-voltage = <6000000>;
+			qcom,supply-enable-load = <100000>;
+			qcom,supply-disable-load = <100>;
+			qcom,supply-post-on-sleep = <20>;
+		};
+	};
+
+	dsi_panel_pwr_supply_no_labibb: dsi_panel_pwr_supply_no_labibb {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		qcom,panel-supply-entry@0 {
+			reg = <0>;
+			qcom,supply-name = "vddio";
+			qcom,supply-min-voltage = <1800000>;
+			qcom,supply-max-voltage = <1800000>;
+			qcom,supply-enable-load = <100000>;
+			qcom,supply-disable-load = <100>;
+		};
+	};
+
+	dsi_panel_pwr_supply_hybrid_incell: dsi_panel_pwr_supply_hybrid_incell {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		qcom,panel-supply-entry@0 {
+			reg = <0>;
+			qcom,supply-name = "vddio";
+			qcom,supply-min-voltage = <1800000>;
+			qcom,supply-max-voltage = <1800000>;
+			qcom,supply-enable-load = <62000>;
+			qcom,supply-disable-load = <80>;
+		};
+
+		qcom,panel-supply-entry@1 {
+			reg = <1>;
+			qcom,supply-name = "lab";
+			qcom,supply-min-voltage = <4600000>;
+			qcom,supply-max-voltage = <6000000>;
+			qcom,supply-enable-load = <100000>;
+			qcom,supply-disable-load = <100>;
+		};
+
+		qcom,panel-supply-entry@2 {
+			reg = <2>;
+			qcom,supply-name = "ibb";
+			qcom,supply-min-voltage = <4600000>;
+			qcom,supply-max-voltage = <6000000>;
+			qcom,supply-enable-load = <100000>;
+			qcom,supply-disable-load = <100>;
+		};
+
+		qcom,panel-supply-entry@3 {
+			reg = <2>;
+			qcom,supply-name = "touch-avdd";
+			qcom,supply-min-voltage = <3000000>;
+			qcom,supply-max-voltage = <3000000>;
+			qcom,supply-enable-load = <100000>;
+			qcom,supply-disable-load = <100>;
+		};
+	};
+
+	dsi_panel_pwr_supply_full_incell: dsi_panel_pwr_supply_full_incell {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		qcom,panel-supply-entry@0 {
+			reg = <0>;
+			qcom,supply-name = "vddio";
+			qcom,supply-min-voltage = <1800000>;
+			qcom,supply-max-voltage = <1800000>;
+			qcom,supply-enable-load = <62000>;
+			qcom,supply-disable-load = <80>;
+		};
+
+		qcom,panel-supply-entry@1 {
+			reg = <1>;
+			qcom,supply-name = "lab";
+			qcom,supply-min-voltage = <4600000>;
+			qcom,supply-max-voltage = <6000000>;
+			qcom,supply-enable-load = <100000>;
+			qcom,supply-disable-load = <100>;
+		};
+
+		qcom,panel-supply-entry@2 {
+			reg = <2>;
+			qcom,supply-name = "ibb";
+			qcom,supply-min-voltage = <4600000>;
+			qcom,supply-max-voltage = <6000000>;
+			qcom,supply-enable-load = <100000>;
+			qcom,supply-disable-load = <100>;
+		};
+	};
+};
+
+&mdss_mdp {
+	status = "ok";
+	qcom,mdss-pref-prim-intf = "dsi";
+};
+
+&mdss_dsi {
+	qcom,core-supply-entries {
+		qcom,core-supply-entry@0 {
+			/delete-property/ qcom,supply-lp-mode-disable-allowed;
+		};
+	};
+	qcom,phy-supply-entries {
+		qcom,phy-supply-entry@0 {
+			/delete-property/ qcom,supply-lp-mode-disable-allowed;
+		};
+	};
+};
+
+&mdss_dsi0 {
+	vddio-supply = <&pm8998_l14>;
+	touch-avdd-supply = <&pm8998_l28>;
+	pinctrl-names = "mdss_default", "mdss_sleep", "mdss_touch_active", "mdss_touch_suspend";
+	pinctrl-0 = <&mdss_dsi_active &mdss_te_active>;
+	pinctrl-1 = <&mdss_dsi_suspend &mdss_te_suspend>;
+	pinctrl-2 = <&mdss_touch_active>;
+	pinctrl-3 = <&mdss_touch_suspend>;
+	qcom,platform-te-gpio = <&tlmm 10 0>;
+	qcom,platform-reset-gpio = <&tlmm 94 0>;
+	qcom,platform-touch-reset-gpio = <&tlmm 89 0>;
+	qcom,platform-touch-int-gpio = <&tlmm 125 0>;
+	qcom,platform-touch-vddio-gpio = <&tlmm 133 0>;
+	somc,disp-dcdc-en-gpio = <&pmi8998_gpios 10 0>;
+};
+
+&labibb {
+	status = "ok";
+	qcom,qpnp-labibb-mode = "lcd";
+
+	qcom,lab@de00 {
+		regulator-always-on;
+		interrupts = <0x3 0xde 0x0 IRQ_TYPE_LEVEL_LOW>,
+			     <0x3 0xde 0x1 IRQ_TYPE_EDGE_RISING>;
+		interrupt-names = "lab_vreg_not_ok_interrupt", "lab-vreg-ok";
+	};
+
+	qcom,ibb@dc00 {
+		regulator-always-on;
+		interrupts = <0x3 0xdc 0x0 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "ibb_vreg_not_ok_interrupt";
+	};
+};
+
+&pmi8998_wled {
+	compatible = "qcom,qpnp-wled";
+	reg-names = "qpnp-wled-ctrl-base", "qpnp-wled-sink-base";
+	linux,name = "wled";
+	linux,default-trigger = "bkl-trigger";
+	qcom,fdbk-output = "auto";
+	qcom,vref-uv = <127500>;
+	qcom,switch-freq-khz = <800>;
+	qcom,ovp-mv = <29600>;
+	qcom,ilim-ma = <970>;
+	qcom,boost-duty-ns = <26>;
+	qcom,mod-freq-khz = <9600>;
+	qcom,dim-mode = "hybrid";
+	qcom,hyb-thres = <625>;
+	qcom,sync-dly-us = <800>;
+	qcom,fs-curr-ua = <24000>;
+	qcom,cons-sync-write-delay-us = <1000>;
+	qcom,led-strings-list = [00 01 02];
+	qcom,en-ext-pfet-sc-pro;
+	qcom,loop-auto-gm-en;
+	qcom,auto-calibration-enable;
+	somc,init-br-ua = <800>;
+	somc-s1,br-power-save-ua = <800>;
+	somc,bl-scale-enabled;
+	somc,area_count_table_size = <0>;
+	status = "okay";
+};
+
+&mdss_dsi1 {
+	status = "disabled";
+};
+
+&mdss_dsi1_pll {
+	status = "disabled";
+};
+
+&mdss_rotator {
+	status = "disabled";
+};
+
+&mdss_dp_ctrl {
+	status = "disabled";
+};
+
+&mdss_dp_pll {
+	status = "disabled";
+};
+
+&mdss_hdmi_tx {
+	status = "disabled";
+};
+
+&mdss_hdmi_pll {
+	status = "disabled";
+};
+
+&sde_rotator {
+	status = "disabled";
+};
+
+&sde_dsi0 {
+	status = "disabled";
+};
+
+&sde_dsi1 {
+	status = "disabled";
+};
+
+&mdss_dsi_phy0 {
+	status = "disabled";
+};
+
+&mdss_dsi_phy1 {
+	status = "disabled";
+};
+
+/*
+ * Match 4.4 Yoshino IPA SMMU configuration (qcom,smmu-s1-bypass on anoc2_smmu
+ * CBs 0x18e0/0x18e1/0x18e2) so IPA/GSI DMA uses 1:1 physical bypass without
+ * Stage-1 translation or stall-on-fault bus hangs.
+ */
+&ipa_smmu_ap {
+	qcom,iommu-dma = "bypass";
+	qcom,iommu-faults = "stall-disable";
+	/delete-property/ qcom,additional-mapping;
+};
+
+&ipa_smmu_wlan {
+	qcom,iommu-dma = "bypass";
+	qcom,iommu-faults = "stall-disable";
+	/delete-property/ qcom,additional-mapping;
+};
+
+&ipa_smmu_uc {
+	qcom,iommu-dma = "bypass";
+	qcom,iommu-faults = "stall-disable";
+};
+
+/*
+ * Bind qcom_seecom (86600000.qseecom) to qseecom_region (0xfc000000, 20 MiB)
+ * matching native CAF 4.19 DTS so dma_alloc_coherent(qseecom.dev, ...) in
+ * SEND_MODFD_CMD / commonlib / TA load allocates from qseecom_region instead
+ * of generic linux,cma.
+ */
+&qcom_seecom {
+	memory-region = <&qseecom_mem>;
 };
