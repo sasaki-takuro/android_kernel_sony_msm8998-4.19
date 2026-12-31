@@ -1895,13 +1895,18 @@ static int mdss_mdp_irq_clk_setup(struct mdss_data_type *mdata)
 
 	pr_debug("max mdp clk rate=%d\n", mdata->max_mdp_clk_rate);
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	irq_set_status_flags(mdss_mdp_hw.irq_info->irq, IRQ_NOAUTOEN);
+#endif
 	ret = devm_request_irq(&mdata->pdev->dev, mdss_mdp_hw.irq_info->irq,
 				mdss_irq_handler, 0x0, "MDSS", mdata);
 	if (ret) {
 		pr_err("mdp request_irq() failed!\n");
 		return ret;
 	}
+#ifndef CONFIG_ARCH_SONY_YOSHINO
 	disable_irq(mdss_mdp_hw.irq_info->irq);
+#endif
 
 	mdata->fs = devm_regulator_get(&mdata->pdev->dev, "vdd");
 	if (IS_ERR_OR_NULL(mdata->fs)) {
