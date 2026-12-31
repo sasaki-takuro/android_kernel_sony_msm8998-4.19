@@ -654,6 +654,19 @@ static void msm_restart_prepare(const char *cmd)
 	if (in_panic)
 		need_warm_reset = true;
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	/*
+	 * Match Sony 4.4 msm-poweroff.c: qcom,force-warm-reboot primes PON at
+	 * boot for unexpected WDOG bites (somc_prime_pon_warm_reboot), while
+	 * controlled reboots only use WARM_RESET when DRAM must be preserved
+	 * (in_panic / dload / edl) and otherwise use HARD_RESET so PMIC rails
+	 * and USB/UFS peripherals reset cleanly for S1 XBoot.
+	 */
+	if (need_warm_reset)
+		qpnp_pon_system_pwr_off(PON_POWER_OFF_WARM_RESET);
+	else
+		qpnp_pon_system_pwr_off(PON_POWER_OFF_HARD_RESET);
+#else
 	if (force_warm_reboot)
 		pr_info("Forcing a warm reset of the system\n");
 
@@ -662,6 +675,7 @@ static void msm_restart_prepare(const char *cmd)
 		qpnp_pon_system_pwr_off(PON_POWER_OFF_WARM_RESET);
 	else
 		qpnp_pon_system_pwr_off(PON_POWER_OFF_HARD_RESET);
+#endif
 
 #ifdef CONFIG_ARCH_SONY_YOSHINO
 	if (in_panic) {
@@ -856,7 +870,16 @@ static void do_msm_restart(enum reboot_mode reboot_mode, const char *cmd)
 	halt_spmi_pmic_arbiter();
 	deassert_ps_hold();
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	/*
+	 * Match 4.4 msm-poweroff.c: busy-wait with IRQs disabled instead of
+	 * sleeping so __schedule() cannot re-enable CPU0 interrupts after
+	 * halt_spmi_pmic_arbiter().
+	 */
+	mdelay(10000);
+#else
 	msleep(10000);
+#endif
 }
 
 static void do_msm_poweroff(void)
@@ -873,7 +896,15 @@ static void do_msm_poweroff(void)
 	halt_spmi_pmic_arbiter();
 	deassert_ps_hold();
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	/*
+	 * Match 4.4 msm-poweroff.c: busy-wait with IRQs disabled after PS_HOLD
+	 * drop so __schedule() cannot re-enable CPU0 interrupts.
+	 */
+	mdelay(10000);
+#else
 	msleep(10000);
+#endif
 	pr_err("Powering off has failed\n");
 }
 
