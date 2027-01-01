@@ -883,3 +883,28 @@
 &blsp1_uart3_hs {
 	status = "okay";
 };
+
+/*
+ * FPC1145 fingerprint sensor platform control (/sys/devices/soc/soc:fpc1145).
+ * Ported from Linux 4.4 kernel/sony/msm8998:
+ * - arch/arm/boot/dts/qcom/msm8998-yoshino-common.dtsi
+ *   (Copyright (c) 2016 Sony Mobile Communications Inc)
+ */
+&soc {
+	fpc1145 {
+		status = "okay";
+		compatible = "fpc,fpc1020", "fpc1145";
+		interrupt-parent = <&tlmm>;
+		interrupts = <121 0x0>;
+		fpc,gpio_rst = <&tlmm 40 0x0>;
+		fpc,gpio_irq = <&tlmm 121 0x0>;
+		vdd_ana-supply = <&pm8998_l6>;
+
+		pinctrl-names = "fpc1145_reset_reset",
+				"fpc1145_reset_active",
+				"fpc1145_irq_active";
+		pinctrl-0 = <&msm_gpio_40>;
+		pinctrl-1 = <&msm_gpio_40_output_high>;
+		pinctrl-2 = <&msm_gpio_121>;
+	};
+};
