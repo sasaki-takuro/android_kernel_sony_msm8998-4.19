@@ -79,4 +79,6 @@ obj-$(CONFIG_FPR_FPC)		+= fpr_FingerprintCard/
 obj-y                           += qrc/
 obj-$(CONFIG_KINECTICS_XR_NORDIC) += kxrctrl/
 obj-$(CONFIG_LDO_VIBRATOR)	+= ldo_vibrator.o
+obj-$(CONFIG_TOF_SENSOR)	+= tof_sensor.o
+obj-$(CONFIG_SENSORS_TCS3490)	+= tcs3490.o
 obj-$(CONFIG_NFC_CARILLON)	+= carillon/

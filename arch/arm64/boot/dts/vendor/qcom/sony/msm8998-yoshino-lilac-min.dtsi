@@ -314,3 +314,43 @@
 		36 500 228
 		37 500 228>;
 };
+
+/*
+ * Lilac PMI8998 GPIO 1 (0xc000: MAIN_CAM_PWR_IO_EN, 1.8V VIN1 CMOS output) for
+ * cam_vio_verg and BLSP2 QUP2 I2C8 sensor regulator overrides.
+ * Ported from Linux 4.4 arch/arm/boot/dts/qcom/msm8998-yoshino-lilac_common.dtsi:
+ *   Copyright (C) 2016 Sony Mobile Communications Inc.
+ */
+&pmi8998_gpios {
+	main_cam_pwr_io_en_pin {
+		main_cam_pwr_io_en_default: main_cam_pwr_io_en_default {
+			pins = "gpio1";
+			function = "normal";
+			drive-push-pull;
+			bias-disable;
+			power-source = <1>;
+			qcom,drive-strength = <PMIC_GPIO_STRENGTH_LOW>;
+			output-low;
+		};
+	};
+};
+
+&cam_vio_verg {
+	pinctrl-names = "default";
+	pinctrl-0 = <&main_cam_pwr_io_en_default>;
+};
+
+&i2c_8 {
+	tcs3490@72 {
+		rgbcir_vdd-supply = <&pm8998_l22>;
+		rgbcir-vio-supply = <&cam_vio_verg>;
+		ams,rgbcir-vdd-supply = <1>;
+		ams,rgbcir-gpio-vdd = <0>;
+		ams,rgbcir-vio-supply = <1>;
+	};
+
+	tof_sensor@52 {
+		tof_avdd-supply = <&pm8998_l22>;
+		sony,tof-avdd-supply = <1>;
+	};
+};

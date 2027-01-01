@@ -1132,12 +1132,16 @@
 };
 
 /*
- * Sony Yoshino Hall IC cover sensor (bu520x1nvx).
+ * Sony Yoshino Hall IC cover sensor (bu520x1nvx), camera 1.8V I/O fixed
+ * regulator (cam_vio_verg), and BLSP2 QUP2 I2C8 camera auxiliary sensors
+ * (AMS TCS3490 RGBC-IR and ST VL53L0 ToF power/IRQ controller).
  * Ported from Linux 4.4 kernel/sony/msm8998:
  * - arch/arm/boot/dts/qcom/msm8998-yoshino-common.dtsi
  *   (NOTE: This file has been modified by Sony Mobile Communications Inc.
  *    Modifications are Copyright (c) 2016 Sony Mobile Communications Inc,
  *    and licensed under the license of the file.)
+ * - arch/arm/boot/dts/qcom/msm8998-v2.1.dtsi (355 kHz QUP dividers;
+ *   Copyright (c) 2016 The Linux Foundation. All rights reserved.)
  */
 &soc {
 	bu520x1nvx {
@@ -1150,5 +1154,56 @@
 			open-debounce-interval = <120>;
 			close-debounce-interval = <300>;
 		};
+	};
+
+	cam_vio_verg: cam_vio_verg {
+		compatible = "regulator-fixed";
+		regulator-name = "cam_vio_verg";
+		startup-delay-us = <0>;
+		enable-active-high;
+		gpio = <&pmi8998_gpios 1 0>;
+	};
+};
+
+&i2c_8 {
+	qcom,clk-freq-out = <355000>;
+	qcom,fs-clk-div = <32>;
+	qcom,high-time-clk-div = <16>;
+	pinctrl-names = "i2c_active", "i2c_sleep";
+	pinctrl-0 = <&msm_gpio_6 &msm_gpio_7>;
+	pinctrl-1 = <&msm_gpio_6_suspend &msm_gpio_7_suspend>;
+	status = "okay";
+
+	tcs3490@72 {
+		compatible = "ams,tcs3490";
+		reg = <0x72>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <11 0x0>;
+		ams,rgbcir-supply_name = "rgbcir_vdd";
+		rgbcir-gpio-vdd-supply = <&cam_vio_verg>;
+		pinctrl-names = "rgbcir_irq_active", "rgbcir_irq_suspend";
+		pinctrl-0 = <&msm_gpio_11>;
+		pinctrl-1 = <&msm_gpio_11_suspend>;
+		ams,rgbcir-vdd-supply = <0>;
+		ams,rgbcir-gpio-vdd = <1>;
+		ams,rgbcir-vio-supply = <0>;
+	};
+
+	tof_sensor@52 {
+		compatible = "tof_sensor";
+		reg = <0x52>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <22 0x0>;
+		tof-supply_name = "tof_avdd";
+		tof-gpio-avdd-supply = <&cam_vio_verg>;
+		pinctrl-names = "tof_irq_active", "tof_irq_suspend";
+		pinctrl-0 = <&msm_gpio_22 &msm_gpio_27>;
+		pinctrl-1 = <&msm_gpio_22_suspend &msm_gpio_27>;
+		tof-reset-gpio = <&tlmm 27 0>;
+		sony,tof-sensor-name = "VL53L0";
+		sony,tof-need-cam-on = <1>;
+		sony,tof-sensor-facing = <0>;
+		sony,tof-avdd-supply = <0>;
+		sony,tof-gpio-avdd = <1>;
 	};
 };
