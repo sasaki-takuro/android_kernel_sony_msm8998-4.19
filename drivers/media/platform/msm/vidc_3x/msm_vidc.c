@@ -148,40 +148,335 @@ int msm_vidc_g_fmt(void *instance, struct v4l2_format *f)
 }
 EXPORT_SYMBOL(msm_vidc_g_fmt);
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+/*
+ * Translate Linux 4.4 MSM VIDC vendor V4L2 control IDs and menu values used by
+ * legacy 4.4 vendor OMX video libraries (libOmxVdec.so / libOmxVenc.so built
+ * without _TARGET_KERNEL_VERSION_49_) into Linux 4.19 vidc_3x definitions.
+ *
+ * Reference: kernel/sony/msm8998 include/uapi/linux/v4l2-controls.h
+ * (Copyright (C) 1999-2012 the contributors; V4L2_CID_MPEG_MSM_VIDC_BASE
+ * control and menu definitions).
+ */
+#define SOMC_VIDC_44_MAX_CID_OFFSET	104U
+#define SOMC_VIDC_EXT_CTRL_STACK_MAX	8U
+
+static const u32 somc_vidc_cid_44_to_419[SOMC_VIDC_44_MAX_CID_OFFSET + 1] = {
+	[  0] = V4L2_CID_MPEG_VIDC_VIDEO_PICTYPE_DEC_MODE,
+	[  1] = V4L2_CID_MPEG_VIDC_VIDEO_KEEP_ASPECT_RATIO,
+	[  2] = V4L2_CID_MPEG_VIDC_VIDEO_POST_LOOP_DEBLOCKER_MODE,
+	[  3] = V4L2_CID_MPEG_VIDC_VIDEO_DIVX_FORMAT,
+	[  4] = V4L2_CID_MPEG_VIDC_VIDEO_MB_ERROR_MAP_REPORTING,
+	[  5] = V4L2_CID_MPEG_VIDC_VIDEO_CONTINUE_DATA_TRANSFER,
+	[  6] = V4L2_CID_MPEG_VIDC_VIDEO_STREAM_FORMAT,
+	[  7] = V4L2_CID_MPEG_VIDC_VIDEO_OUTPUT_ORDER,
+	[  8] = V4L2_CID_MPEG_VIDC_VIDEO_FRAME_RATE,
+	[  9] = V4L2_CID_MPEG_VIDC_VIDEO_IDR_PERIOD,
+	[ 10] = V4L2_CID_MPEG_VIDC_VIDEO_NUM_P_FRAMES,
+	[ 11] = V4L2_CID_MPEG_VIDC_VIDEO_NUM_B_FRAMES,
+	[ 12] = V4L2_CID_MPEG_VIDC_VIDEO_REQUEST_IFRAME,
+	[ 13] = V4L2_CID_MPEG_VIDC_VIDEO_RATE_CONTROL,
+	[ 14] = V4L2_CID_MPEG_VIDC_VIDEO_ROTATION,
+	[ 15] = V4L2_CID_MPEG_VIDC_VIDEO_H264_CABAC_MODEL,
+	[ 16] = V4L2_CID_MPEG_VIDC_VIDEO_INTRA_REFRESH_MODE,
+	[ 17] = V4L2_CID_MPEG_VIDC_VIDEO_AIR_MBS,
+	[ 18] = V4L2_CID_MPEG_VIDC_VIDEO_AIR_REF,
+	[ 19] = V4L2_CID_MPEG_VIDC_VIDEO_CIR_MBS,
+	[ 20] = V4L2_CID_MPEG_VIDC_VIDEO_H263_PROFILE,
+	[ 21] = V4L2_CID_MPEG_VIDC_VIDEO_H263_LEVEL,
+	[ 22] = V4L2_CID_MPEG_VIDC_VIDEO_AU_DELIMITER, /* 4.4: H264_AU_DELIMITER */
+	[ 23] = V4L2_CID_MPEG_VIDC_VIDEO_SYNC_FRAME_DECODE,
+	[ 24] = V4L2_CID_MPEG_VIDC_VIDEO_SECURE,
+	[ 25] = V4L2_CID_MPEG_VIDC_VIDEO_EXTRADATA,
+	[ 26] = V4L2_CID_MPEG_VIDC_SET_PERF_LEVEL,
+	[ 27] = V4L2_CID_MPEG_VIDEO_MULTI_SLICE_GOB,
+	[ 28] = V4L2_CID_MPEG_VIDEO_MULTI_SLICE_DELIVERY_MODE,
+	[ 29] = V4L2_CID_MPEG_VIDC_VIDEO_H264_VUI_TIMING_INFO,
+	[ 30] = V4L2_CID_MPEG_VIDC_VIDEO_ALLOC_MODE_INPUT,
+	[ 31] = V4L2_CID_MPEG_VIDC_VIDEO_ALLOC_MODE_OUTPUT,
+	[ 32] = V4L2_CID_MPEG_VIDC_VIDEO_FRAME_ASSEMBLY,
+	[ 33] = V4L2_CID_MPEG_VIDC_VIDEO_VP8_PROFILE_LEVEL,
+	[ 34] = V4L2_CID_MPEG_VIDC_VIDEO_H264_VUI_BITSTREAM_RESTRICT,
+	[ 35] = V4L2_CID_MPEG_VIDC_VIDEO_PRESERVE_TEXT_QUALITY,
+	[ 36] = V4L2_CID_MPEG_VIDC_VIDEO_DEINTERLACE,
+	[ 37] = V4L2_CID_MPEG_VIDC_VIDEO_MPEG4_TIME_RESOLUTION,
+	[ 38] = V4L2_CID_MPEG_VIDC_VIDEO_STREAM_OUTPUT_MODE,
+	[ 39] = V4L2_CID_MPEG_VIDC_VIDEO_SCS_THRESHOLD,
+	[ 40] = V4L2_CID_MPEG_VIDC_VIDEO_MPEG2_LEVEL,
+	[ 41] = V4L2_CID_MPEG_VIDC_VIDEO_MPEG2_PROFILE,
+	[ 42] = V4L2_CID_MPEG_VIDC_VIDEO_REQUEST_SEQ_HEADER,
+	[ 43] = V4L2_CID_MPEG_VIDC_VIDEO_MVC_BUFFER_LAYOUT,
+	[ 44] = V4L2_CID_MPEG_VIDC_VIDEO_VP8_MIN_QP,
+	[ 45] = V4L2_CID_MPEG_VIDC_VIDEO_VP8_MAX_QP,
+	[ 46] = V4L2_CID_MPEG_VIDC_VIDEO_CONCEAL_COLOR,
+	[ 47] = V4L2_CID_MPEG_VIDC_VIDEO_LTRMODE,
+	[ 48] = V4L2_CID_MPEG_VIDC_VIDEO_LTRCOUNT,
+	[ 49] = V4L2_CID_MPEG_VIDC_VIDEO_USELTRFRAME,
+	[ 50] = V4L2_CID_MPEG_VIDC_VIDEO_MARKLTRFRAME,
+	[ 51] = V4L2_CID_MPEG_VIDC_VIDEO_HIER_P_NUM_LAYERS,
+	[ 52] = V4L2_CID_MPEG_VIDC_VIDEO_RATE_CONTROL_TIMESTAMP_MODE,
+	[ 53] = V4L2_CID_MPEG_VIDC_VIDEO_ENABLE_INITIAL_QP,
+	[ 54] = V4L2_CID_MPEG_VIDC_VIDEO_INITIAL_I_FRAME_QP,
+	[ 55] = V4L2_CID_MPEG_VIDC_VIDEO_INITIAL_P_FRAME_QP,
+	[ 56] = V4L2_CID_MPEG_VIDC_VIDEO_INITIAL_B_FRAME_QP,
+	[ 57] = V4L2_CID_MPEG_VIDC_VIDEO_IFRAME_X_RANGE,
+	[ 58] = V4L2_CID_MPEG_VIDC_VIDEO_PFRAME_X_RANGE,
+	[ 59] = V4L2_CID_MPEG_VIDC_VIDEO_BFRAME_X_RANGE,
+	[ 60] = V4L2_CID_MPEG_VIDC_VIDEO_IFRAME_Y_RANGE,
+	[ 61] = V4L2_CID_MPEG_VIDC_VIDEO_PFRAME_Y_RANGE,
+	[ 62] = V4L2_CID_MPEG_VIDC_VIDEO_BFRAME_Y_RANGE,
+	[ 63] = V4L2_CID_MPEG_VIDC_VIDEO_VPX_ERROR_RESILIENCE,
+	[ 64] = V4L2_CID_MPEG_VIDC_VIDEO_BUFFER_SIZE_LIMIT,
+	[ 65] = V4L2_CID_MPEG_VIDC_VIDEO_HEVC_PROFILE,
+	[ 66] = V4L2_CID_MPEG_VIDC_VIDEO_HEVC_TIER_LEVEL,
+	[ 67] = V4L2_CID_MPEG_VIDC_VIDEO_H264_NAL_SVC,
+	[ 68] = V4L2_CID_MPEG_VIDC_VIDEO_PERF_MODE,
+	[ 69] = V4L2_CID_MPEG_VIDC_VIDEO_HIER_B_NUM_LAYERS,
+	[ 70] = V4L2_CID_MPEG_VIDC_VIDEO_SECURE_SCALING_THRESHOLD,
+	[ 71] = V4L2_CID_MPEG_VIDC_VIDEO_NON_SECURE_OUTPUT2,
+	[ 72] = V4L2_CID_MPEG_VIDC_VIDEO_HYBRID_HIERP_MODE,
+	[ 73] = V4L2_CID_MPEG_VIDC_VIDEO_DPB_COLOR_FORMAT,
+	[ 74] = V4L2_CID_MPEG_VIDC_VIDEO_MBI_STATISTICS_MODE,
+	[ 75] = V4L2_CID_VIDC_QBUF_MODE,
+	[ 76] = V4L2_CID_MPEG_VIDC_VIDEO_MAX_HIERP_LAYERS,
+	[ 77] = V4L2_CID_MPEG_VIDC_VIDEO_BASELAYER_ID,
+	[ 78] = V4L2_CID_MPEG_VIDC_VIDEO_CONFIG_QP,
+	[ 79] = V4L2_CID_MPEG_VIDC_VENC_PARAM_SAR_WIDTH,
+	[ 80] = V4L2_CID_MPEG_VIDC_VENC_PARAM_SAR_HEIGHT,
+	[ 81] = V4L2_CID_MPEG_VIDC_VIDEO_VQZIP_SEI,
+	[ 82] = V4L2_CID_MPEG_VIDC_VENC_PARAM_LAYER_BITRATE,
+	[ 83] = V4L2_CID_MPEG_VIDC_VIDEO_PRIORITY,
+	[ 84] = V4L2_CID_MPEG_VIDC_VIDEO_OPERATING_RATE,
+	[ 85] = V4L2_CID_MPEG_VIDC_VIDEO_VENC_BITRATE_TYPE,
+	[ 86] = V4L2_CID_MPEG_VIDC_VIDEO_H264_PIC_ORDER_CNT,
+	[ 87] = V4L2_CID_MPEG_VIDC_VIDEO_VPE_CSC,
+	[ 88] = V4L2_CID_MPEG_VIDC_VIDEO_LOWLATENCY_MODE,
+	[ 89] = V4L2_CID_MPEG_VIDC_VIDEO_BLUR_WIDTH,
+	[ 90] = V4L2_CID_MPEG_VIDC_VIDEO_BLUR_HEIGHT,
+	[ 91] = V4L2_CID_MPEG_VIDEO_MIN_QP_PACKED,
+	[ 92] = V4L2_CID_MPEG_VIDEO_MAX_QP_PACKED,
+	[ 93] = V4L2_CID_MPEG_VIDC_VIDEO_H264_TRANSFORM_8x8,
+	[ 94] = V4L2_CID_MPEG_VIDC_VIDEO_COLOR_SPACE,
+	[ 95] = V4L2_CID_MPEG_VIDC_VIDEO_FULL_RANGE,
+	[ 96] = V4L2_CID_MPEG_VIDC_VIDEO_TRANSFER_CHARS,
+	[ 97] = V4L2_CID_MPEG_VIDC_VIDEO_MATRIX_COEFFS,
+	[ 98] = V4L2_CID_MPEG_VIDC_VIDEO_IFRAME_SIZE_TYPE,
+	[ 99] = V4L2_CID_MPEG_VIDC_VIDEO_I_FRAME_QP,
+	[100] = V4L2_CID_MPEG_VIDC_VIDEO_P_FRAME_QP,
+	[101] = V4L2_CID_MPEG_VIDC_VIDEO_B_FRAME_QP,
+	[102] = V4L2_CID_MPEG_VIDC_VIDEO_AU_DELIMITER,
+	[103] = 0, /* 4.4: V4L2_CID_MPEG_VIDC_VIDEO_SEND_SKIPPED_FRAME */
+	[104] = 0, /* 4.4: V4L2_CID_MPEG_VIDC_VIDEO_ALLOW_UBWC_LINEAR_EVENT */
+};
+
+static int somc_vidc_translate_cid_44_to_419(u32 cid_44, u32 *cid_419)
+{
+	if (cid_44 >= V4L2_CID_MPEG_MSM_VIDC_BASE &&
+	    cid_44 <= V4L2_CID_MPEG_MSM_VIDC_BASE + SOMC_VIDC_44_MAX_CID_OFFSET) {
+		u32 mapped = somc_vidc_cid_44_to_419[
+			cid_44 - V4L2_CID_MPEG_MSM_VIDC_BASE];
+
+		if (!mapped)
+			return -EINVAL;
+		*cid_419 = mapped;
+		return 0;
+	}
+
+	*cid_419 = cid_44;
+	return 0;
+}
+
+static s32 somc_vidc_translate_val_44_to_419(u32 cid_419, s32 val)
+{
+	switch (cid_419) {
+	case V4L2_CID_MPEG_VIDC_VIDEO_INTRA_REFRESH_MODE:
+		switch (val) {
+		case 2: /* 4.4: V4L2_CID_MPEG_VIDC_VIDEO_INTRA_REFRESH_ADAPTIVE */
+			return V4L2_CID_MPEG_VIDC_VIDEO_INTRA_REFRESH_ADAPTIVE;
+		case 3: /* 4.4: V4L2_CID_MPEG_VIDC_VIDEO_INTRA_REFRESH_CYCLIC_ADAPTIVE */
+			return V4L2_CID_MPEG_VIDC_VIDEO_INTRA_REFRESH_CYCLIC_ADAPTIVE;
+		case 4: /* 4.4: V4L2_CID_MPEG_VIDC_VIDEO_INTRA_REFRESH_RANDOM */
+			return V4L2_CID_MPEG_VIDC_VIDEO_INTRA_REFRESH_RANDOMMODE;
+		default:
+			return val;
+		}
+	case V4L2_CID_MPEG_VIDC_VIDEO_EXTRADATA:
+		switch (val) {
+		case 3: /* 4.4: V4L2_MPEG_VIDC_EXTRADATA_VC1_FRAMEDISP */
+			return V4L2_MPEG_VIDC_EXTRADATA_VC1_FRAMEDISP;
+		case 4: /* 4.4: V4L2_MPEG_VIDC_EXTRADATA_VC1_SEQDISP */
+			return V4L2_MPEG_VIDC_EXTRADATA_VC1_SEQDISP;
+		case 23: /* 4.4: V4L2_MPEG_VIDC_EXTRADATA_YUV_STATS */
+			return V4L2_MPEG_VIDC_EXTRADATA_YUV_STATS;
+		default:
+			return val;
+		}
+	case V4L2_CID_MPEG_VIDC_VIDEO_MPEG2_PROFILE:
+		switch (val) {
+		case 2: /* 4.4: V4L2_MPEG_VIDC_VIDEO_MPEG2_PROFILE_422 */
+			return V4L2_MPEG_VIDC_VIDEO_MPEG2_PROFILE_422;
+		case 5: /* 4.4: V4L2_MPEG_VIDC_VIDEO_MPEG2_PROFILE_HIGH */
+			return V4L2_MPEG_VIDC_VIDEO_MPEG2_PROFILE_HIGH;
+		default:
+			return val;
+		}
+	default:
+		return val;
+	}
+}
+
+static s32 somc_vidc_translate_val_419_to_44(u32 cid_419, s32 val)
+{
+	switch (cid_419) {
+	case V4L2_CID_MPEG_VIDC_VIDEO_INTRA_REFRESH_MODE:
+		switch (val) {
+		case V4L2_CID_MPEG_VIDC_VIDEO_INTRA_REFRESH_RANDOMMODE:
+			return 4;
+		case V4L2_CID_MPEG_VIDC_VIDEO_INTRA_REFRESH_ADAPTIVE:
+			return 2;
+		case V4L2_CID_MPEG_VIDC_VIDEO_INTRA_REFRESH_CYCLIC_ADAPTIVE:
+			return 3;
+		default:
+			return val;
+		}
+	case V4L2_CID_MPEG_VIDC_VIDEO_EXTRADATA:
+		switch (val) {
+		case V4L2_MPEG_VIDC_EXTRADATA_VC1_FRAMEDISP:
+			return 3;
+		case V4L2_MPEG_VIDC_EXTRADATA_VC1_SEQDISP:
+			return 4;
+		case V4L2_MPEG_VIDC_EXTRADATA_YUV_STATS:
+			return 23;
+		default:
+			return val;
+		}
+	case V4L2_CID_MPEG_VIDC_VIDEO_MPEG2_PROFILE:
+		switch (val) {
+		case V4L2_MPEG_VIDC_VIDEO_MPEG2_PROFILE_HIGH:
+			return 5;
+		case V4L2_MPEG_VIDC_VIDEO_MPEG2_PROFILE_422:
+			return 2;
+		default:
+			return val;
+		}
+	default:
+		return val;
+	}
+}
+#endif
+
 int msm_vidc_s_ctrl(void *instance, struct v4l2_control *control)
 {
 	struct msm_vidc_inst *inst = instance;
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	struct v4l2_control kctrl;
+#endif
 
 	if (!inst || !control)
 		return -EINVAL;
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	kctrl = *control;
+	if (somc_vidc_translate_cid_44_to_419(control->id, &kctrl.id))
+		return -EINVAL;
+	kctrl.value = somc_vidc_translate_val_44_to_419(kctrl.id, kctrl.value);
+	return msm_comm_s_ctrl(instance, &kctrl);
+#else
 	return msm_comm_s_ctrl(instance, control);
+#endif
 }
 EXPORT_SYMBOL(msm_vidc_s_ctrl);
 
 int msm_vidc_g_ctrl(void *instance, struct v4l2_control *control)
 {
 	struct msm_vidc_inst *inst = instance;
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	struct v4l2_control kctrl;
+	int rc;
+#endif
 
 	if (!inst || !control)
 		return -EINVAL;
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	kctrl = *control;
+	if (somc_vidc_translate_cid_44_to_419(control->id, &kctrl.id))
+		return -EINVAL;
+	rc = msm_comm_g_ctrl(instance, &kctrl);
+	if (!rc)
+		control->value = somc_vidc_translate_val_419_to_44(
+			kctrl.id, kctrl.value);
+	return rc;
+#else
 	return msm_comm_g_ctrl(instance, control);
+#endif
 }
 EXPORT_SYMBOL(msm_vidc_g_ctrl);
 
 int msm_vidc_s_ext_ctrl(void *instance, struct v4l2_ext_controls *control)
 {
 	struct msm_vidc_inst *inst = instance;
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	struct v4l2_ext_control stack_ctrls[SOMC_VIDC_EXT_CTRL_STACK_MAX];
+	struct v4l2_ext_control *kctrls = stack_ctrls;
+	struct v4l2_ext_controls kext;
+	u32 i;
+	int rc;
+#endif
 
 	if (!inst || !control)
 		return -EINVAL;
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	if (control->count && !control->controls)
+		return -EINVAL;
+
+	if (control->count > SOMC_VIDC_EXT_CTRL_STACK_MAX) {
+		kctrls = kmalloc_array(control->count, sizeof(*kctrls),
+				       GFP_KERNEL);
+		if (!kctrls)
+			return -ENOMEM;
+	}
+
+	for (i = 0; i < control->count; i++) {
+		u32 cid_419;
+
+		kctrls[i] = control->controls[i];
+		if (somc_vidc_translate_cid_44_to_419(control->controls[i].id,
+						      &cid_419)) {
+			control->error_idx = i;
+			rc = -EINVAL;
+			goto out_free;
+		}
+		kctrls[i].id = cid_419;
+		kctrls[i].value = somc_vidc_translate_val_44_to_419(
+			cid_419, kctrls[i].value);
+	}
+
+	kext = *control;
+	kext.controls = control->count ? kctrls : NULL;
+
+	if (inst->session_type == MSM_VIDC_DECODER)
+		rc = msm_vdec_s_ext_ctrl(instance, &kext);
+	else if (inst->session_type == MSM_VIDC_ENCODER)
+		rc = msm_venc_s_ext_ctrl(instance, &kext);
+	else
+		rc = -EINVAL;
+
+	if (rc)
+		control->error_idx = kext.error_idx;
+
+out_free:
+	if (kctrls != stack_ctrls)
+		kfree(kctrls);
+	return rc;
+#else
 	if (inst->session_type == MSM_VIDC_DECODER)
 		return msm_vdec_s_ext_ctrl(instance, control);
 	if (inst->session_type == MSM_VIDC_ENCODER)
 		return msm_venc_s_ext_ctrl(instance, control);
 	return -EINVAL;
+#endif
 }
 EXPORT_SYMBOL(msm_vidc_s_ext_ctrl);
 
