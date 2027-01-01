@@ -5,6 +5,7 @@
  *         USB2/USB3 PHY tuning, basic PMIC regulators/PON/charger/FG, gpio_keys.
  */
 
+#include <dt-bindings/clock/qcom,rpmcc.h>
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/pinctrl/qcom,pmic-gpio.h>
 
@@ -833,4 +834,52 @@
 		pinctrl-names = "default";
 		pinctrl-0 = <&vib_ldo_en_default>;
 	};
+};
+
+/*
+ * WCN3990 Bluetooth power and RF_CLK2 control.
+ * Ported and adapted for Linux 4.19 (&clock_rpmcc RPM_SMD_RF_CLK2_PIN) from
+ * Linux 4.4 kernel/sony/msm8998:
+ * - arch/arm/boot/dts/qcom/msm8998-mtp.dtsi
+ *   (Copyright (c) 2016-2018, The Linux Foundation. All rights reserved.
+ *    Copyright (c) 2016 Sony Mobile Communications Inc)
+ */
+&vendor {
+	bluetooth: bt_wcn3990 {
+		compatible = "qca,wcn3990";
+		qca,bt-vdd-io-supply = <&pm8998_s3>;
+		qca,bt-vdd-xtal-supply = <&pm8998_s5>;
+		qca,bt-vdd-core-supply = <&pm8998_l7>;
+		qca,bt-vdd-pa-supply = <&pm8998_l17>;
+		qca,bt-vdd-ldo-supply = <&pm8998_l25>;
+		qca,bt-chip-pwd-supply = <&pmi8998_bob_pin1>;
+		clocks = <&clock_rpmcc RPM_SMD_RF_CLK2_PIN>;
+		clock-names = "rf_clk2";
+
+		qca,bt-vdd-io-voltage-level = <1352000 1352000>;
+		qca,bt-vdd-xtal-voltage-level = <2040000 2040000>;
+		qca,bt-vdd-core-voltage-level = <1800000 1800000>;
+		qca,bt-vdd-pa-voltage-level = <1304000 1304000>;
+		qca,bt-vdd-ldo-voltage-level = <3312000 3312000>;
+		qca,bt-chip-pwd-voltage-level = <3600000 3600000>;
+
+		qca,bt-vdd-io-current-level = <1>; /* LPM/PFM */
+		qca,bt-vdd-xtal-current-level = <1>; /* LPM/PFM */
+		qca,bt-vdd-core-current-level = <1>; /* LPM/PFM */
+		qca,bt-vdd-pa-current-level = <1>; /* LPM/PFM */
+		qca,bt-vdd-ldo-current-level = <1>; /* LPM/PFM */
+	};
+};
+
+/*
+ * BLSP1 UART3 HS (/dev/ttyHS0) for WCN3990 Bluetooth HCI.
+ * Ported from Linux 4.4 kernel/sony/msm8998:
+ * - arch/arm/boot/dts/qcom/msm8998-mtp.dtsi
+ *   (Copyright (c) 2016-2018, The Linux Foundation. All rights reserved.
+ *    Copyright (c) 2016 Sony Mobile Communications Inc)
+ * - arch/arm/boot/dts/qcom/msm8998-yoshino-common.dtsi
+ *   (Copyright (c) 2016 Sony Mobile Communications Inc)
+ */
+&blsp1_uart3_hs {
+	status = "okay";
 };
