@@ -34,6 +34,12 @@
 #include <linux/etherdevice.h>
 #include <linux/firmware.h>
 #include <linux/kernel.h>
+#if !defined(MODULE) && defined(CONFIG_ARCH_SONY_YOSHINO)
+#include <linux/init.h>
+#include <linux/jiffies.h>
+#include <linux/mutex.h>
+#include <linux/workqueue.h>
+#endif
 #include <wlan_hdd_tx_rx.h>
 #include <wni_api.h>
 #include <wlan_hdd_cfg.h>
@@ -212,6 +218,13 @@ static struct cdev wlan_hdd_state_cdev;
 static struct class *class;
 static dev_t device;
 static bool hdd_loaded = false;
+#if !defined(MODULE) && defined(CONFIG_ARCH_SONY_YOSHINO)
+#define WLAN_BOOT_MAX_RETRIES		50
+#define WLAN_BOOT_RETRY_DELAY_MS	200
+static DEFINE_MUTEX(hdd_load_lock);
+static struct delayed_work wlan_boot_work;
+static unsigned int wlan_boot_retries;
+#endif
 
 /* the Android framework expects this param even though we don't use it */
 #define BUF_LEN 20
@@ -14453,12 +14466,21 @@ static ssize_t wlan_hdd_state_ctrl_param_write(struct file *filp,
 		goto exit;
 	}
 
+#if !defined(MODULE) && defined(CONFIG_ARCH_SONY_YOSHINO)
+	mutex_lock(&hdd_load_lock);
+#endif
 	if (!hdd_loaded) {
 		if (hdd_driver_load()) {
+#if !defined(MODULE) && defined(CONFIG_ARCH_SONY_YOSHINO)
+			mutex_unlock(&hdd_load_lock);
+#endif
 			pr_err("%s: Failed to init hdd module\n", __func__);
 			goto exit;
 		}
 	}
+#if !defined(MODULE) && defined(CONFIG_ARCH_SONY_YOSHINO)
+	mutex_unlock(&hdd_load_lock);
+#endif
 
 	if (!cds_is_driver_loaded() || cds_is_driver_recovering()) {
 		rc = wait_for_completion_timeout(&wlan_start_comp,
@@ -15446,6 +15468,37 @@ static void hdd_driver_unload(void)
 	hdd_qdf_deinit();
 }
 
+#if !defined(MODULE) && defined(CONFIG_ARCH_SONY_YOSHINO)
+/*
+ * Adapted from Linux 4.4 kernel/sony/msm8998 wlan_hdd_main.c (Copyright (c)
+ * 2012-2020 The Linux Foundation; commit 5c27bb6d8547, "staging: qcacld-3.0:
+ * load driver on late initcall when not built as a module", Sultanxda) for
+ * 4.4 Sony Yoshino vendor images where wifi HAL polls wlan0 without writing
+ * "ON" to /dev/wlan, adding hdd_load_lock and delayed_work retry for icnss.
+ */
+static void wlan_hdd_boot_fn(struct work_struct *work)
+{
+	int ret = 0;
+
+	mutex_lock(&hdd_load_lock);
+	if (!hdd_loaded)
+		ret = hdd_driver_load();
+	mutex_unlock(&hdd_load_lock);
+
+	if (ret) {
+		if (wlan_boot_retries < WLAN_BOOT_MAX_RETRIES) {
+			wlan_boot_retries++;
+			schedule_delayed_work(&wlan_boot_work,
+					      msecs_to_jiffies(
+						WLAN_BOOT_RETRY_DELAY_MS));
+		} else {
+			pr_err("%s: Failed to init hdd module after %u retries (err %d)\n",
+			       __func__, wlan_boot_retries, ret);
+		}
+	}
+}
+#endif
+
 /**
  * hdd_module_init() - Module init helper
  *
@@ -15458,10 +15511,17 @@ static int hdd_module_init(void)
 	int ret;
 
 	ret = wlan_hdd_state_ctrl_param_create();
-	if (ret)
+	if (ret) {
 		pr_err("wlan_hdd_state_create:%x\n", ret);
+		return ret;
+	}
 
-	return ret;
+#if !defined(MODULE) && defined(CONFIG_ARCH_SONY_YOSHINO)
+	INIT_DELAYED_WORK(&wlan_boot_work, wlan_hdd_boot_fn);
+	schedule_delayed_work(&wlan_boot_work, 0);
+#endif
+
+	return 0;
 }
 
 /**
@@ -15473,7 +15533,19 @@ static int hdd_module_init(void)
  */
 static void __exit hdd_module_exit(void)
 {
+#if !defined(MODULE) && defined(CONFIG_ARCH_SONY_YOSHINO)
+	cancel_delayed_work_sync(&wlan_boot_work);
+	mutex_lock(&hdd_load_lock);
+	if (hdd_loaded) {
+		hdd_driver_unload();
+		hdd_loaded = false;
+	} else {
+		wlan_hdd_state_ctrl_param_destroy();
+	}
+	mutex_unlock(&hdd_load_lock);
+#else
 	hdd_driver_unload();
+#endif
 }
 
 static int fwpath_changed_handler(const char *kmessage,
@@ -16849,7 +16921,11 @@ wlan_hdd_add_monitor_check(struct hdd_context *hdd_ctx,
 #endif /* WLAN_FEATURE_PKT_CAPTURE */
 
 /* Register the module init/exit functions */
+#if !defined(MODULE) && defined(CONFIG_ARCH_SONY_YOSHINO)
+late_initcall(hdd_module_init);
+#else
 module_init(hdd_module_init);
+#endif
 module_exit(hdd_module_exit);
 
 MODULE_LICENSE("Dual BSD/GPL");

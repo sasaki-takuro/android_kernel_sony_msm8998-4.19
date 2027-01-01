@@ -75,7 +75,11 @@
  * based on the above mentioned macros.
  */
 #define WLAN_LOG_BUFFER_SIZE 2048
+#ifdef REMOVE_PKT_LOG
+#define ATH_PKTLOG_HDR_SIZE 0
+#else
 #define ATH_PKTLOG_HDR_SIZE (sizeof(struct ath_pktlog_hdr))
+#endif
 #define PKT_DUMP_HDR_SIZE (sizeof(struct packet_dump))
 #define EXTRA_PADDING 40
 

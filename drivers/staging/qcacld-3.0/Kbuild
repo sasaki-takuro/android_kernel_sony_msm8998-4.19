@@ -50,6 +50,23 @@ endif
 
 include $(WLAN_ROOT)/configs/$(patsubst "%",%,$(CONFIG_QCA_CLD_WLAN_PROFILE))_defconfig
 
+ifeq ($(CONFIG_ARCH_SONY_YOSHINO), y)
+# Keep built-in qcacld-3.0 within the 16 MiB Sony S1 boot image limit by
+# disabling debug trace/string tables, packet logging, FTM, and spectral scan,
+# along with the sub-options derived synchronously inside default_defconfig.
+BUILD_DEBUG_VERSION := n
+CONFIG_WMI_CMD_STRINGS := n
+CONFIG_REMOVE_PKT_LOG := y
+CONFIG_PKTLOG_LEGACY := n
+CONFIG_WDI_EVENT_ENABLE := n
+CONFIG_PKTLOG_HAS_SPECIFIC_DATA := n
+CONFIG_QCA_WIFI_FTM := n
+QCA_WIFI_FTM_NL80211 := n
+CONFIG_LINUX_QCMBR := n
+CONFIG_WLAN_SPECTRAL_ENABLE := n
+CONFIG_WLAN_CONV_SPECTRAL_ENABLE := n
+endif
+
 ############ UAPI ############
 UAPI_DIR :=	uapi
 UAPI_INC :=	-I $(srctree)/$(WLAN_ROOT)/$(UAPI_DIR)/linux
@@ -2997,6 +3014,12 @@ ifeq ($(findstring arm, $(ARCH)),)
 	ccflags-y += -DWLAN_HOST_ARCH_ARM=0
 else
 	ccflags-y += -DWLAN_HOST_ARCH_ARM=1
+endif
+
+ifeq ($(CONFIG_ARCH_SONY_YOSHINO), y)
+# Optimize staging qcacld-3.0 for size and omit DWARF debug info so Image.gz
+# and vmlinux .BTF fit within the 16 MiB Sony S1 boot image limit.
+ccflags-y += -Os -g0
 endif
 
 # inject some build related information
