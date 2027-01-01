@@ -11,3 +11,39 @@
 	compatible = "somc,lilac-dcm", "qcom,msm8998";
 	qcom,board-id = <8 0>;
 };
+
+/*
+ * Sony Carillon NFC / FeliCa (ROHM BD7602 LDO + Sony CXD224x I2C).
+ * Ported and adapted for Linux 4.19 (&clock_rpmcc RPM_SMD_LN_BB_CLK3_PIN
+ * and &pm8998_gpios nfc_clk_default) from Linux 4.4 kernel/sony/msm8998:
+ * - arch/arm/boot/dts/qcom/msm8998-yoshino-lilac_dcm.dtsi
+ *   (Copyright (C) 2017 Sony Mobile Communications Inc.)
+ */
+&i2c_7 {
+	felica_ldo@1e {
+		compatible = "rohm,bd7602";
+		reg = <0x1e>;
+	};
+
+	felica@29 {
+		compatible = "sony,cxd224x-i2c";
+		reg = <0x29>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <92 0x2002>;
+		sony,nfc_int = <&tlmm 92 0>;
+		sony,nfc_wake = <&tlmm 93 0>;
+
+		pinctrl-names = "felica_active", "felica_suspend";
+		pinctrl-0 = <&msm_gpio_92 &nfc_clk_default>;
+		pinctrl-1 = <&msm_gpio_92 &nfc_clk_default>;
+
+		clocks = <&clock_rpmcc RPM_SMD_LN_BB_CLK3_PIN>;
+		clock-names = "felica_clk";
+	};
+};
+
+&soc {
+	felica,pm-ops {
+		compatible = "sony,cxd224x-pm-ops";
+	};
+};

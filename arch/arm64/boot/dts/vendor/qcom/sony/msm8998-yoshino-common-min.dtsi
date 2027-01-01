@@ -283,6 +283,24 @@
 			output-low;
 		};
 	};
+
+	/*
+	 * GPIO_21: NFC_CLK_REQ (1.8V VIN1 input with pull-down for LN_BB_CLK3_PIN).
+	 * Ported from Linux 4.4 kernel/sony/msm8998:
+	 * - arch/arm/boot/dts/qcom/msm8998-yoshino-common.dtsi
+	 *   (NOTE: This file has been modified by Sony Mobile Communications Inc.
+	 *    Modifications are Copyright (c) 2016 Sony Mobile Communications Inc,
+	 *    and licensed under the license of the file.)
+	 */
+	nfc_clk_pin {
+		nfc_clk_default: nfc_clk_default {
+			pins = "gpio21";
+			function = "normal";
+			input-enable;
+			bias-pull-down;
+			power-source = <1>;
+		};
+	};
 };
 
 &soc {
@@ -984,4 +1002,21 @@
  */
 &mem_client_3_size {
 	qcom,peripheral-size = <0x500000>;
+};
+
+/*
+ * BLSP2 QUP1 I2C (BLSP7): 355 kHz bus speed matching Sony Yoshino.
+ * Ported from Linux 4.4 kernel/sony/msm8998:
+ * - arch/arm/boot/dts/qcom/msm8998-yoshino-common.dtsi
+ *   (NOTE: This file has been modified by Sony Mobile Communications Inc.
+ *    Modifications are Copyright (c) 2016 Sony Mobile Communications Inc,
+ *    and licensed under the license of the file.)
+ * - arch/arm/boot/dts/qcom/msm8998-v2.1.dtsi (355 kHz QUP dividers;
+ *   Copyright (c) 2016 The Linux Foundation. All rights reserved.)
+ */
+&i2c_7 {
+	qcom,clk-freq-out = <355000>;
+	qcom,fs-clk-div = <32>;
+	qcom,high-time-clk-div = <16>;
+	status = "okay";
 };
