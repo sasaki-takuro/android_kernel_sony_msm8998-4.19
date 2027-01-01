@@ -1253,8 +1253,15 @@ static inline u16 socket_type_to_security_class(int family, int type, int protoc
 			return SECCLASS_VSOCK_SOCKET;
 		case PF_KCM:
 			return SECCLASS_KCM_SOCKET;
+#ifndef CONFIG_ARCH_SONY_YOSHINO
+		/*
+		 * Sony Yoshino Linux 4.4 vendor sepolicy (ta_qmi_service,
+		 * mlog_qmi_service, sct_service) grants generic SECCLASS_SOCKET
+		 * rather than qipcrtr_socket; fall through to SECCLASS_SOCKET.
+		 */
 		case PF_QIPCRTR:
 			return SECCLASS_QIPCRTR_SOCKET;
+#endif
 		case PF_SMC:
 			return SECCLASS_SMC_SOCKET;
 		case PF_XDP:
