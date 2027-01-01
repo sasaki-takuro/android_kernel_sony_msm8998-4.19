@@ -605,31 +605,22 @@
 	};
 };
 
+/*
+ * Adapted for Linux 4.19 qcom-spmi-wled bindings from Linux 4.4
+ * kernel/sony/msm8998:
+ * - arch/arm/boot/dts/qcom/msm-pmi8998.dtsi
+ * - arch/arm/boot/dts/qcom/msm8998-yoshino-common.dtsi
+ * (Copyright (c) 2016-2017, 2020, The Linux Foundation. All rights reserved.
+ *  Copyright (C) 2016 Sony Mobile Communications Inc.)
+ */
 &pmi8998_wled {
-	compatible = "qcom,qpnp-wled";
-	reg-names = "qpnp-wled-ctrl-base", "qpnp-wled-sink-base";
-	linux,name = "wled";
-	linux,default-trigger = "bkl-trigger";
-	qcom,fdbk-output = "auto";
-	qcom,vref-uv = <127500>;
-	qcom,switch-freq-khz = <800>;
-	qcom,ovp-mv = <29600>;
-	qcom,ilim-ma = <970>;
-	qcom,boost-duty-ns = <26>;
-	qcom,mod-freq-khz = <9600>;
-	qcom,dim-mode = "hybrid";
-	qcom,hyb-thres = <625>;
-	qcom,sync-dly-us = <800>;
-	qcom,fs-curr-ua = <24000>;
-	qcom,cons-sync-write-delay-us = <1000>;
-	qcom,led-strings-list = [00 01 02];
-	qcom,en-ext-pfet-sc-pro;
-	qcom,loop-auto-gm-en;
-	qcom,auto-calibration-enable;
-	somc,init-br-ua = <800>;
-	somc-s1,br-power-save-ua = <800>;
-	somc,bl-scale-enabled;
-	somc,area_count_table_size = <0>;
+	qcom,switching-freq = <800>;
+	qcom,ovp = <29600>;
+	qcom,boost-current-limit = <970>;
+	qcom,sync-dly = <800>;
+	qcom,string-cfg = <7>;
+	qcom,ext-pfet-sc-pro;
+	qcom,auto-calibration;
 	status = "okay";
 };
 

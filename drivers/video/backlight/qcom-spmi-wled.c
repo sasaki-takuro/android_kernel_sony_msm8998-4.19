@@ -10,6 +10,10 @@
 
 #include <linux/delay.h>
 #include <linux/interrupt.h>
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+#include <linux/bitops.h>
+#include <linux/irq.h>
+#endif
 #include <linux/ktime.h>
 #include <linux/kernel.h>
 #include <linux/backlight.h>
@@ -261,6 +265,10 @@ struct wled {
 	enum wled_flash_mode flash_mode;
 	u8 num_strings;
 	u32 leds_per_string;
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	unsigned long somc_sc_irq_masked;
+	unsigned long somc_ovp_irq_masked;
+#endif
 };
 
 enum wled5_mod_sel {
@@ -570,18 +578,42 @@ unlock_mutex:
 #define WLED_SC_DLY_MS			20
 #define WLED_SC_CNT_MAX			5
 #define WLED_SC_RESET_CNT_DLY_US	1000000
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+static irqreturn_t wled_sc_irq_primary_handler(int irq, void *_wled)
+{
+	struct wled *wled = _wled;
+
+	/*
+	 * sc-irq is edge-triggered (handle_edge_irq), which does not mask
+	 * IRQF_ONESHOT lines in hardirq context. Mask it on the first edge so
+	 * a fault pulse train cannot starve CPU 0 before the IRQ thread runs.
+	 */
+	if (!test_and_set_bit(0, &wled->somc_sc_irq_masked))
+		disable_irq_nosync(irq);
+
+	return IRQ_WAKE_THREAD;
+}
+#endif
+
 static irqreturn_t wled_sc_irq_handler(int irq, void *_wled)
 {
 	struct wled *wled = _wled;
 	int rc;
 	u32 val;
 	s64 elapsed_time;
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	bool keep_sc_disabled = false;
+#endif
 
 	rc = regmap_read(wled->regmap,
 		wled->ctrl_addr + WLED_CTRL_FAULT_STATUS, &val);
 	if (rc < 0) {
 		pr_err("Error in reading WLED_FAULT_STATUS rc=%d\n", rc);
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+		goto out_reenable_irq;
+#else
 		return IRQ_HANDLED;
+#endif
 	}
 
 	wled->sc_count++;
@@ -601,6 +633,10 @@ static irqreturn_t wled_sc_irq_handler(int irq, void *_wled)
 	} else if (wled->sc_count > WLED_SC_CNT_MAX) {
 		pr_err("SC trigged %d times, disabling WLED forever!\n",
 			wled->sc_count);
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+		wled->force_mod_disable = true;
+		keep_sc_disabled = true;
+#endif
 		goto unlock_mutex;
 	}
 
@@ -613,6 +649,12 @@ static irqreturn_t wled_sc_irq_handler(int irq, void *_wled)
 
 unlock_mutex:
 	mutex_unlock(&wled->lock);
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+out_reenable_irq:
+	if (!keep_sc_disabled &&
+	    test_and_clear_bit(0, &wled->somc_sc_irq_masked))
+		enable_irq(irq);
+#endif
 
 	return IRQ_HANDLED;
 }
@@ -1036,6 +1078,23 @@ static void handle_ovp_fault(struct wled *wled)
 	mutex_unlock(&wled->lock);
 }
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+static irqreturn_t wled_ovp_irq_primary_handler(int irq, void *_wled)
+{
+	struct wled *wled = _wled;
+
+	/*
+	 * ovp-irq is edge-triggered (handle_edge_irq), which does not mask
+	 * IRQF_ONESHOT lines in hardirq context. Mask it on the first edge so
+	 * repeated OVP pulses cannot starve CPU 0 before the IRQ thread runs.
+	 */
+	if (!test_and_set_bit(0, &wled->somc_ovp_irq_masked))
+		disable_irq_nosync(irq);
+
+	return IRQ_WAKE_THREAD;
+}
+#endif
+
 static irqreturn_t wled_ovp_irq_handler(int irq, void *_wled)
 {
 	struct wled *wled = _wled;
@@ -1045,12 +1104,21 @@ static irqreturn_t wled_ovp_irq_handler(int irq, void *_wled)
 	rc = wled_get_ovp_fault_status(wled, &fault_set);
 	if (rc < 0) {
 		pr_err("Error in getting OVP fault_sts, rc=%d\n", rc);
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+		goto out_reenable_irq;
+#else
 		return rc;
+#endif
 	}
 
 	if (fault_set)
 		handle_ovp_fault(wled);
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+out_reenable_irq:
+	if (test_and_clear_bit(0, &wled->somc_ovp_irq_masked))
+		enable_irq(irq);
+#endif
 	return IRQ_HANDLED;
 }
 
@@ -1236,6 +1304,26 @@ static int wled4_setup(struct wled *wled)
 	u8 sink_en = 0;
 	u32 val;
 	u8 string_cfg = wled->cfg.string_cfg;
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	bool boot_mod_en = false;
+
+	/*
+	 * Preserve continuous-splash backlight state from S1 bootloader
+	 * (based on Linux 4.4 kernel/sony/msm8998 drivers/leds/leds-qpnp-wled.c
+	 * qpnp_wled_config() bl_on_in_boot handling; Copyright (c) 2014-2017,
+	 * The Linux Foundation; Copyright (c) 2016 Sony Mobile Communications
+	 * Inc.) so we do not disturb live active sinks while the boost
+	 * converter is on.
+	 */
+	rc = regmap_read(wled->regmap,
+			wled->ctrl_addr + WLED_CTRL_MOD_ENABLE, &val);
+	if (!rc && (val & WLED_CTRL_MOD_EN_MASK)) {
+		boot_mod_en = true;
+		wled->prev_state = true;
+		if (!wled->cfg.en_cabc)
+			wled->cabc_disabled = true;
+	}
+#endif
 
 	rc = regmap_update_bits(wled->regmap,
 			wled->ctrl_addr + WLED_CTRL_OVP,
@@ -1271,6 +1359,9 @@ static int wled4_setup(struct wled *wled)
 			return rc;
 	}
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	if (!boot_mod_en) {
+#endif
 	/* Per sink/string configuration */
 	for (i = 0; (string_cfg >> i) != 0; i++) {
 		if (string_cfg & BIT(i)) {
@@ -1318,11 +1409,79 @@ static int wled4_setup(struct wled *wled)
 		pr_err("Failed to toggle sync reg rc:%d\n", rc);
 		return rc;
 	}
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	}
+#endif
 
 	rc = wled_auto_calibrate_at_init(wled);
 	if (rc < 0)
 		return rc;
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	/*
+	 * Configure external PFET DTEST2 before enabling short-circuit
+	 * protection or unmasking sc_irq, and register sc_irq / ovp_irq with
+	 * IRQ_NOAUTOEN so __setup_irq() does not unmask SPMI edge IRQs before
+	 * their IRQ threads reach IRQTF_READY.
+	 */
+	if (wled->cfg.ext_pfet_sc_pro_en) {
+		/* unlock the secure access register */
+		rc = regmap_write(wled->regmap, wled->ctrl_addr +
+				WLED_CTRL_SEC_ACCESS,
+				WLED_CTRL_SEC_UNLOCK);
+		if (rc < 0)
+			return rc;
+
+		rc = regmap_write(wled->regmap,
+				wled->ctrl_addr + WLED_CTRL_TEST1,
+				WLED_EXT_FET_DTEST2);
+		if (rc < 0)
+			return rc;
+	}
+
+	if (wled->sc_irq >= 0) {
+		irq_set_status_flags(wled->sc_irq, IRQ_NOAUTOEN);
+		rc = devm_request_threaded_irq(&wled->pdev->dev, wled->sc_irq,
+				wled_sc_irq_primary_handler,
+				wled_sc_irq_handler, IRQF_ONESHOT,
+				"wled_sc_irq", wled);
+		if (rc < 0) {
+			pr_err("Unable to request sc(%d) IRQ(err:%d)\n",
+				wled->sc_irq, rc);
+			return rc;
+		}
+
+		rc = regmap_update_bits(wled->regmap,
+				wled->ctrl_addr + WLED_CTRL_SHORT_PROTECT,
+				WLED_CTRL_SHORT_EN_MASK,
+				WLED_CTRL_SHORT_EN_MASK);
+		if (rc < 0)
+			return rc;
+
+		enable_irq(wled->sc_irq);
+	}
+
+	if (wled->ovp_irq >= 0) {
+		irq_set_status_flags(wled->ovp_irq, IRQ_NOAUTOEN);
+		rc = devm_request_threaded_irq(&wled->pdev->dev, wled->ovp_irq,
+				wled_ovp_irq_primary_handler,
+				wled_ovp_irq_handler, IRQF_ONESHOT,
+				"wled_ovp_irq", wled);
+		if (rc < 0) {
+			pr_err("Unable to request ovp(%d) IRQ(err:%d)\n",
+				wled->ovp_irq, rc);
+			return rc;
+		}
+
+		rc = regmap_read(wled->regmap, wled->ctrl_addr +
+				WLED_CTRL_MOD_ENABLE, &val);
+		/* enable the OVP irq only if the module is already enabled */
+		if (!rc && (val & WLED_CTRL_MOD_EN_MASK))
+			enable_irq(wled->ovp_irq);
+		else
+			wled->ovp_irq_disabled = true;
+	}
+#else
 	if (wled->sc_irq >= 0) {
 		rc = devm_request_threaded_irq(&wled->pdev->dev, wled->sc_irq,
 				NULL, wled_sc_irq_handler, IRQF_ONESHOT,
@@ -1374,6 +1533,7 @@ static int wled4_setup(struct wled *wled)
 			wled->ovp_irq_disabled = true;
 		}
 	}
+#endif
 
 	return 0;
 }
