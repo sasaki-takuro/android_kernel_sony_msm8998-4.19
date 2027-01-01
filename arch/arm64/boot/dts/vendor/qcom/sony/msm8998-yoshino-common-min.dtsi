@@ -7,6 +7,7 @@
 
 #include <dt-bindings/clock/qcom,rpmcc.h>
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/iio/qcom,spmi-vadc.h>
 #include <dt-bindings/pinctrl/qcom,pmic-gpio.h>
 
 / {
@@ -962,4 +963,25 @@
 
 &spi_10 {
 	status = "disabled";
+};
+
+/*
+ * Provide the PM8998 VADC VPH_PWR IIO channel required by &pm8998_adc_tm
+ * (arch/arm64/boot/dts/vendor/qcom/msm8998.dtsi) for icnss VPH_PWR monitoring.
+ */
+&pm8998_adc_tm {
+	io-channels = <&pm8998_vadc ADC_VPH_PWR>;
+};
+
+/*
+ * Modem DHMS memshare boot-time allocation size (5 MiB) for client 3 (ID 1).
+ * Ported from Linux 4.4 kernel/sony/msm8998:
+ * - arch/arm/boot/dts/qcom/msm8998-mtp.dtsi
+ *   (Copyright (c) 2016-2018, The Linux Foundation. All rights reserved.
+ *    NOTE: This file has been modified by Sony Mobile Communications Inc.
+ *    Modifications are Copyright (c) 2016 Sony Mobile Communications Inc,
+ *    and licensed under the license of the file.)
+ */
+&mem_client_3_size {
+	qcom,peripheral-size = <0x500000>;
 };

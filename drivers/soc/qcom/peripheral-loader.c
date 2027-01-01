@@ -1240,12 +1240,16 @@ int pil_boot(struct pil_desc *desc)
 	bool hyp_assign = false;
 
 #ifdef CONFIG_ARCH_SONY_YOSHINO
-	/* Allow verified subsystems (ipa_fws, a540_zap, slpi, adsp); defer remaining PILs */
+	/*
+	 * Allow verified subsystems (ipa_fws, a540_zap, slpi, adsp, modem);
+	 * defer remaining PILs.
+	 */
 	if (!desc->name ||
 	    (strcmp(desc->name, "ipa_fws") != 0 &&
 	     strcmp(desc->name, "a540_zap") != 0 &&
 	     strcmp(desc->name, "slpi") != 0 &&
-	     strcmp(desc->name, "adsp") != 0))
+	     strcmp(desc->name, "adsp") != 0 &&
+	     strcmp(desc->name, "modem") != 0))
 		return -ENODEV;
 #endif
 
