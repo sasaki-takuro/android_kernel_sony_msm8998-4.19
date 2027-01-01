@@ -17,10 +17,17 @@
 #include <linux/platform_device.h>
 #include <linux/pwm.h>
 #include <linux/regmap.h>
+#include <linux/slab.h>
 #include <linux/types.h>
 
 #define TRILED_REG_TYPE			0x04
 #define TRILED_REG_SUBTYPE		0x05
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+#define TRILED_REG_SRC_SEL		0x45
+#define TRILED_REG_ATC_CTL		0x47
+#define TRILED_SRC_MASK			GENMASK(1, 0)
+#define TRILED_SRC_VPH_PWR		0x01
+#endif
 #define TRILED_REG_EN_CTL		0x46
 
 /* TRILED_REG_EN_CTL */
@@ -50,6 +57,57 @@ struct led_setting {
 	bool			breath;
 };
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+/*
+ * Sony Yoshino notification RGB LED sysfs ABI and calibration support
+ * (illumination_service compatibility).
+ * Ported and adapted from Linux 4.4 drivers/leds/leds-qpnp.c:
+ *   Copyright (c) 2012-2015, 2017, The Linux Foundation. All rights reserved.
+ *   NOTE: This file has been modified by Sony Mobile Communications Inc.
+ *   Modifications are Copyright (c) 2016 Sony Mobile Communications Inc,
+ *   and licensed under the license of the file.
+ */
+#define SOMC_RGB_MAX_LEVEL		512
+#define SOMC_LPG_CHANNEL_MAX		6
+#define SOMC_INDEX_MAX_EACH_LED		8
+#define SOMC_LUT_PARSE_MAX		16
+#define SOMC_RGB_MAX_STEP_DURATION	511
+#define SOMC_RGB_MAX_PAUSE_REG		254
+#define SOMC_RGB_MAX_PAUSE_TIME		130048
+#define SOMC_RGB_LUT_MAX_PAUSE		255
+#define SOMC_RGB_LUT_INDEX_OFFSET	1
+#define SOMC_RGB_CURR_DEFAULT_PATTERN	1
+#define SOMC_RGB_CURR_UNIT_NUM		3
+
+enum somc_rgb_sync_state {
+	RGBSYNC_STATE_NOT_BLINK = 0,
+	RGBSYNC_STATE_CONFIGURE_TO_BLINK = 1,
+	RGBSYNC_STATE_BLINKING = 2,
+};
+
+struct somc_rgb_sync {
+	struct led_classdev	cdev;
+	struct qpnp_tri_led_chip	*chip;
+	struct qpnp_led_dev	*led_data[SOMC_LPG_CHANNEL_MAX];
+	struct mutex		lock;
+	unsigned int		sync_state;
+	bool			attrs_created;
+};
+
+static unsigned int rgb_current_index;
+static int __init somc_rgb_current_setup(char *str)
+{
+	unsigned int res;
+
+	if (!str)
+		return 0;
+	if (!kstrtouint(str, 16, &res))
+		rgb_current_index = res;
+	return 1;
+}
+__setup("oemandroidboot.babe137e=", somc_rgb_current_setup);
+#endif
+
 struct qpnp_led_dev {
 	struct led_classdev	cdev;
 	struct pwm_device	*pwm_dev;
@@ -62,6 +120,20 @@ struct qpnp_led_dev {
 	u8			id;
 	bool			blinking;
 	bool			breathing;
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	u32			pwm_channel;
+	u32			single_pwm_value;
+	u32			mix_pwm_value;
+	u32			max_current;
+	int			lut_pwm[SOMC_LUT_PARSE_MAX];
+	u8			start_idx;
+	u8			idx_len;
+	u16			ramp_step_ms;
+	u32			lut_pause_hi;
+	u32			lut_pause_lo;
+	bool			use_duration;
+	bool			somc_attrs_created;
+#endif
 };
 
 struct qpnp_tri_led_chip {
@@ -74,6 +146,9 @@ struct qpnp_tri_led_chip {
 	u16			reg_base;
 	u8			subtype;
 	u8			bitmap;
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	struct somc_rgb_sync	*rgb_sync;
+#endif
 };
 
 static int qpnp_tri_led_read(struct qpnp_tri_led_chip *chip, u16 addr, u8 *val)
@@ -267,12 +342,72 @@ static int qpnp_tri_led_set(struct qpnp_led_dev *led)
 	return rc;
 }
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+static int somc_tri_led_set_direct(struct qpnp_led_dev *led,
+				   enum led_brightness brightness)
+{
+	u8 mask = BIT(TRILED_EN_CTL_MAX_BIT - led->id);
+	int rc;
+
+	if (brightness > led->cdev.max_brightness)
+		brightness = led->cdev.max_brightness;
+
+	if (brightness > LED_OFF) {
+		rc = qpnp_lpg_somc_config_direct_9bit(led->pwm_dev,
+						      (u16)brightness, true);
+		if (rc < 0) {
+			dev_err(led->chip->dev,
+				"9-bit PWM config failed for %s, rc=%d\n",
+				led->label, rc);
+			return rc;
+		}
+
+		rc = qpnp_tri_led_masked_write(led->chip, TRILED_REG_EN_CTL,
+					       mask, mask);
+		if (rc < 0)
+			return rc;
+	} else {
+		rc = qpnp_lpg_somc_config_direct_9bit(led->pwm_dev, 0, false);
+		if (rc < 0)
+			return rc;
+
+		rc = qpnp_tri_led_masked_write(led->chip, TRILED_REG_EN_CTL,
+					       mask, 0);
+		if (rc < 0)
+			return rc;
+	}
+
+	led->led_setting.brightness = brightness;
+	led->cdev.brightness = brightness;
+	led->blinking = false;
+	led->breathing = false;
+	return 0;
+}
+#endif
+
 static int qpnp_tri_led_set_brightness(struct led_classdev *led_cdev,
 		enum led_brightness brightness)
 {
 	struct qpnp_led_dev *led =
 		container_of(led_cdev, struct qpnp_led_dev, cdev);
 	int rc = 0;
+
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	if (led->chip->rgb_sync) {
+		mutex_lock(&led->chip->rgb_sync->lock);
+		if (led->chip->rgb_sync->sync_state !=
+		    RGBSYNC_STATE_NOT_BLINK) {
+			mutex_unlock(&led->chip->rgb_sync->lock);
+			return -EFAULT;
+		}
+
+		mutex_lock(&led->lock);
+		rc = somc_tri_led_set_direct(led, brightness);
+		mutex_unlock(&led->lock);
+		mutex_unlock(&led->chip->rgb_sync->lock);
+		return rc;
+	}
+#endif
 
 	mutex_lock(&led->lock);
 	if (brightness > LED_FULL)
@@ -398,16 +533,454 @@ static const struct attribute *breath_attrs[] = {
 	NULL
 };
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+static void somc_rgb_set_duration(struct qpnp_led_dev *led)
+{
+	unsigned long long_pause, duration;
+
+	if (led->lut_pause_hi > SOMC_RGB_MAX_PAUSE_TIME)
+		led->lut_pause_hi = SOMC_RGB_MAX_PAUSE_TIME;
+	if (led->lut_pause_lo > SOMC_RGB_MAX_PAUSE_TIME)
+		led->lut_pause_lo = SOMC_RGB_MAX_PAUSE_TIME;
+
+	long_pause = max(led->lut_pause_hi, led->lut_pause_lo);
+	duration = (long_pause + (SOMC_RGB_MAX_PAUSE_REG - 1)) /
+		   SOMC_RGB_MAX_PAUSE_REG;
+	if (!duration)
+		duration = 1;
+
+	led->lut_pause_hi = (led->lut_pause_hi / duration) + 1;
+	led->lut_pause_lo = (led->lut_pause_lo / duration) + 1;
+	led->ramp_step_ms = (u16)(duration - 1);
+	led->use_duration = false;
+}
+
+static ssize_t rgbled_lut_pwm_store(struct device *dev,
+				    struct device_attribute *attr,
+				    const char *buf, size_t count)
+{
+	struct led_classdev *led_cdev = dev_get_drvdata(dev);
+	struct qpnp_led_dev *led =
+		container_of(led_cdev, struct qpnp_led_dev, cdev);
+	int *lut = led->lut_pwm;
+	int ret;
+
+	mutex_lock(&led->lock);
+	ret = sscanf(buf, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
+		     lut, lut + 1, lut + 2, lut + 3,
+		     lut + 4, lut + 5, lut + 6, lut + 7,
+		     lut + 8, lut + 9, lut + 10, lut + 11,
+		     lut + 12, lut + 13, lut + 14, lut + 15);
+	if (ret <= 0) {
+		lut[0] = 0;
+		ret = 1;
+	} else if (ret > SOMC_INDEX_MAX_EACH_LED) {
+		ret = SOMC_INDEX_MAX_EACH_LED;
+	}
+
+	led->start_idx = (u8)((led->pwm_channel * SOMC_INDEX_MAX_EACH_LED) +
+			      SOMC_RGB_LUT_INDEX_OFFSET);
+	led->idx_len = (u8)ret;
+	mutex_unlock(&led->lock);
+
+	return count;
+}
+
+static ssize_t rgbled_lut_pwm_show(struct device *dev,
+				   struct device_attribute *attr, char *buf)
+{
+	struct led_classdev *led_cdev = dev_get_drvdata(dev);
+	struct qpnp_led_dev *led =
+		container_of(led_cdev, struct qpnp_led_dev, cdev);
+
+	return scnprintf(buf, PAGE_SIZE, "len:%u,[0]:%d,[1]:%d\n",
+			 led->idx_len, led->lut_pwm[0], led->lut_pwm[1]);
+}
+
+static ssize_t rgbled_step_duration_store(struct device *dev,
+					  struct device_attribute *attr,
+					  const char *buf, size_t count)
+{
+	struct led_classdev *led_cdev = dev_get_drvdata(dev);
+	struct qpnp_led_dev *led =
+		container_of(led_cdev, struct qpnp_led_dev, cdev);
+	unsigned long duration;
+	int ret;
+
+	ret = kstrtoul(buf, 10, &duration);
+	if (ret)
+		return ret;
+
+	if (duration > SOMC_RGB_MAX_STEP_DURATION)
+		duration = SOMC_RGB_MAX_STEP_DURATION;
+
+	mutex_lock(&led->lock);
+	led->ramp_step_ms = (u16)duration;
+	mutex_unlock(&led->lock);
+
+	return count;
+}
+
+static ssize_t rgbled_step_duration_show(struct device *dev,
+					 struct device_attribute *attr,
+					 char *buf)
+{
+	struct led_classdev *led_cdev = dev_get_drvdata(dev);
+	struct qpnp_led_dev *led =
+		container_of(led_cdev, struct qpnp_led_dev, cdev);
+
+	return scnprintf(buf, PAGE_SIZE, "%u\n", led->ramp_step_ms);
+}
+
+static ssize_t rgbled_pause_hi_multi_store(struct device *dev,
+					   struct device_attribute *attr,
+					   const char *buf, size_t count)
+{
+	struct led_classdev *led_cdev = dev_get_drvdata(dev);
+	struct qpnp_led_dev *led =
+		container_of(led_cdev, struct qpnp_led_dev, cdev);
+	unsigned long lut_pause;
+	int ret;
+
+	ret = kstrtoul(buf, 10, &lut_pause);
+	if (ret)
+		return ret;
+
+	mutex_lock(&led->lock);
+	if (lut_pause > SOMC_RGB_LUT_MAX_PAUSE)
+		led->use_duration = true;
+	led->lut_pause_hi = (u32)min_t(unsigned long, lut_pause, U32_MAX);
+	mutex_unlock(&led->lock);
+
+	return count;
+}
+
+static ssize_t rgbled_pause_hi_multi_show(struct device *dev,
+					  struct device_attribute *attr,
+					  char *buf)
+{
+	struct led_classdev *led_cdev = dev_get_drvdata(dev);
+	struct qpnp_led_dev *led =
+		container_of(led_cdev, struct qpnp_led_dev, cdev);
+
+	return scnprintf(buf, PAGE_SIZE, "%u\n", led->lut_pause_hi);
+}
+
+static ssize_t rgbled_pause_lo_multi_store(struct device *dev,
+					   struct device_attribute *attr,
+					   const char *buf, size_t count)
+{
+	struct led_classdev *led_cdev = dev_get_drvdata(dev);
+	struct qpnp_led_dev *led =
+		container_of(led_cdev, struct qpnp_led_dev, cdev);
+	unsigned long lut_pause;
+	int ret;
+
+	ret = kstrtoul(buf, 10, &lut_pause);
+	if (ret)
+		return ret;
+
+	mutex_lock(&led->lock);
+	if (lut_pause > SOMC_RGB_LUT_MAX_PAUSE)
+		led->use_duration = true;
+	led->lut_pause_lo = (u32)min_t(unsigned long, lut_pause, U32_MAX);
+	mutex_unlock(&led->lock);
+
+	return count;
+}
+
+static ssize_t rgbled_pause_lo_multi_show(struct device *dev,
+					  struct device_attribute *attr,
+					  char *buf)
+{
+	struct led_classdev *led_cdev = dev_get_drvdata(dev);
+	struct qpnp_led_dev *led =
+		container_of(led_cdev, struct qpnp_led_dev, cdev);
+
+	return scnprintf(buf, PAGE_SIZE, "%u\n", led->lut_pause_lo);
+}
+
+static ssize_t rgbled_single_value_show(struct device *dev,
+					struct device_attribute *attr,
+					char *buf)
+{
+	struct led_classdev *led_cdev = dev_get_drvdata(dev);
+	struct qpnp_led_dev *led =
+		container_of(led_cdev, struct qpnp_led_dev, cdev);
+
+	return scnprintf(buf, PAGE_SIZE, "%u\n", led->single_pwm_value);
+}
+
+static ssize_t rgbled_mix_value_show(struct device *dev,
+				     struct device_attribute *attr, char *buf)
+{
+	struct led_classdev *led_cdev = dev_get_drvdata(dev);
+	struct qpnp_led_dev *led =
+		container_of(led_cdev, struct qpnp_led_dev, cdev);
+
+	return scnprintf(buf, PAGE_SIZE, "%u\n", led->mix_pwm_value);
+}
+
+static struct device_attribute somc_rgbled_attrs[] = {
+	__ATTR(lut_pwm, 0664, rgbled_lut_pwm_show, rgbled_lut_pwm_store),
+	__ATTR(step_duration, 0664, rgbled_step_duration_show,
+	       rgbled_step_duration_store),
+	__ATTR(pause_hi_multi, 0664, rgbled_pause_hi_multi_show,
+	       rgbled_pause_hi_multi_store),
+	__ATTR(pause_lo_multi, 0664, rgbled_pause_lo_multi_show,
+	       rgbled_pause_lo_multi_store),
+	__ATTR(max_single_brightness, 0444, rgbled_single_value_show, NULL),
+	__ATTR(max_mix_brightness, 0444, rgbled_mix_value_show, NULL),
+};
+
+static int somc_rgbcommon_turn_off_force(struct somc_rgb_sync *rgb_sync)
+{
+	int i, rc = 0;
+
+	for (i = 0; i < SOMC_LPG_CHANNEL_MAX; i++) {
+		struct qpnp_led_dev *led = rgb_sync->led_data[i];
+		u8 mask;
+
+		if (!led)
+			continue;
+
+		mutex_lock(&led->lock);
+		led->cdev.brightness = LED_OFF;
+		led->led_setting.brightness = LED_OFF;
+		led->idx_len = 0;
+		mask = BIT(TRILED_EN_CTL_MAX_BIT - led->id);
+		rc = qpnp_lpg_somc_config_direct_9bit(led->pwm_dev, 0, false);
+		if (!rc)
+			rc = qpnp_tri_led_masked_write(rgb_sync->chip,
+						       TRILED_REG_EN_CTL,
+						       mask, 0);
+		mutex_unlock(&led->lock);
+		if (rc)
+			break;
+	}
+
+	return rc;
+}
+
+static ssize_t rgbcommon_sync_state_store(struct device *dev,
+					  struct device_attribute *attr,
+					  const char *buf, size_t count)
+{
+	struct led_classdev *led_cdev = dev_get_drvdata(dev);
+	struct somc_rgb_sync *rgb_sync =
+		container_of(led_cdev, struct somc_rgb_sync, cdev);
+	unsigned long state;
+	bool lut_mode;
+	int i, rc;
+
+	rc = kstrtoul(buf, 10, &state);
+	if (rc)
+		return rc;
+
+	if (state > RGBSYNC_STATE_BLINKING)
+		return -EFAULT;
+
+	mutex_lock(&rgb_sync->lock);
+	if (rgb_sync->sync_state == state) {
+		mutex_unlock(&rgb_sync->lock);
+		return count;
+	}
+
+	if (rgb_sync->sync_state == RGBSYNC_STATE_BLINKING ||
+	    (rgb_sync->sync_state == RGBSYNC_STATE_NOT_BLINK &&
+	     state == RGBSYNC_STATE_CONFIGURE_TO_BLINK)) {
+		rc = somc_rgbcommon_turn_off_force(rgb_sync);
+		if (rc)
+			dev_err(dev, "Failed to force-turn off RGB LEDs, rc=%d\n",
+				rc);
+	}
+
+	rgb_sync->sync_state = (unsigned int)state;
+	if (state == RGBSYNC_STATE_NOT_BLINK) {
+		lut_mode = false;
+	} else if (state == RGBSYNC_STATE_CONFIGURE_TO_BLINK) {
+		lut_mode = true;
+	} else {
+		mutex_unlock(&rgb_sync->lock);
+		return count;
+	}
+
+	for (i = 0; i < SOMC_LPG_CHANNEL_MAX; i++) {
+		struct qpnp_led_dev *led = rgb_sync->led_data[i];
+
+		if (!led)
+			continue;
+
+		mutex_lock(&led->lock);
+		rc = qpnp_lpg_somc_set_mode(led->pwm_dev, lut_mode);
+		mutex_unlock(&led->lock);
+		if (rc) {
+			dev_err(dev, "Failed to set LPG mode for %s, rc=%d\n",
+				led->label, rc);
+			break;
+		}
+	}
+	mutex_unlock(&rgb_sync->lock);
+
+	return count;
+}
+
+static ssize_t rgbcommon_sync_state_show(struct device *dev,
+					 struct device_attribute *attr,
+					 char *buf)
+{
+	struct led_classdev *led_cdev = dev_get_drvdata(dev);
+	struct somc_rgb_sync *rgb_sync =
+		container_of(led_cdev, struct somc_rgb_sync, cdev);
+
+	return scnprintf(buf, PAGE_SIZE, "%u\n", rgb_sync->sync_state);
+}
+
+static ssize_t rgbcommon_start_blink_store(struct device *dev,
+					   struct device_attribute *attr,
+					   const char *buf, size_t count)
+{
+	struct led_classdev *led_cdev = dev_get_drvdata(dev);
+	struct somc_rgb_sync *rgb_sync =
+		container_of(led_cdev, struct somc_rgb_sync, cdev);
+	struct qpnp_led_dev *last_led = NULL;
+	u8 ramp_control = 0;
+	int i, rc;
+
+	mutex_lock(&rgb_sync->lock);
+	if (rgb_sync->sync_state != RGBSYNC_STATE_CONFIGURE_TO_BLINK) {
+		mutex_unlock(&rgb_sync->lock);
+		return count;
+	}
+
+	rgb_sync->sync_state = RGBSYNC_STATE_BLINKING;
+	for (i = 0; i < SOMC_LPG_CHANNEL_MAX; i++) {
+		struct qpnp_led_dev *led = rgb_sync->led_data[i];
+		u8 mask;
+
+		if (!led)
+			continue;
+
+		mutex_lock(&led->lock);
+		if (led->use_duration)
+			somc_rgb_set_duration(led);
+
+		if (led->idx_len > 0) {
+			rc = qpnp_lpg_somc_config_lut_9bit(
+				led->pwm_dev, led->lut_pwm, led->start_idx,
+				led->idx_len, led->ramp_step_ms,
+				(u8)min_t(u32, led->lut_pause_hi,
+					  SOMC_RGB_LUT_MAX_PAUSE),
+				(u8)min_t(u32, led->lut_pause_lo,
+					  SOMC_RGB_LUT_MAX_PAUSE));
+			if (!rc) {
+				mask = BIT(TRILED_EN_CTL_MAX_BIT - led->id);
+				rc = qpnp_tri_led_masked_write(
+					rgb_sync->chip, TRILED_REG_EN_CTL,
+					mask, mask);
+			}
+			if (rc)
+				dev_err(dev,
+					"Failed to configure LUT for %s, rc=%d\n",
+					led->label, rc);
+			else {
+				ramp_control |= BIT(i);
+				last_led = led;
+			}
+		}
+		mutex_unlock(&led->lock);
+	}
+
+	if (last_led && ramp_control) {
+		rc = qpnp_lpg_somc_start_lut_ramp(last_led->pwm_dev,
+						  ramp_control);
+		if (rc)
+			dev_err(dev, "Failed to start LUT ramp, rc=%d\n", rc);
+	}
+	mutex_unlock(&rgb_sync->lock);
+
+	return count;
+}
+
+static struct device_attribute somc_rgbcommon_attrs[] = {
+	__ATTR(sync_state, 0664, rgbcommon_sync_state_show,
+	       rgbcommon_sync_state_store),
+	__ATTR(start_blink, 0220, NULL, rgbcommon_start_blink_store),
+};
+
+static int somc_create_attrs(struct device *dev,
+			     struct device_attribute *attrs, size_t num)
+{
+	size_t i;
+	int rc;
+
+	for (i = 0; i < num; i++) {
+		rc = device_create_file(dev, &attrs[i]);
+		if (rc) {
+			while (i > 0)
+				device_remove_file(dev, &attrs[--i]);
+			return rc;
+		}
+	}
+
+	return 0;
+}
+
+static void somc_remove_attrs(struct device *dev,
+			      struct device_attribute *attrs, size_t num)
+{
+	size_t i;
+
+	for (i = 0; i < num; i++)
+		device_remove_file(dev, &attrs[i]);
+}
+#endif /* CONFIG_ARCH_SONY_YOSHINO */
+
 static int qpnp_tri_led_register(struct qpnp_tri_led_chip *chip)
 {
 	struct qpnp_led_dev *led;
 	int rc, i, j;
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	if (chip->rgb_sync) {
+		mutex_init(&chip->rgb_sync->lock);
+		chip->rgb_sync->chip = chip;
+		chip->rgb_sync->cdev.name = "rgb";
+		chip->rgb_sync->cdev.max_brightness = 0;
+		rc = devm_led_classdev_register(chip->dev,
+						&chip->rgb_sync->cdev);
+		if (rc < 0) {
+			dev_err(chip->dev,
+				"rgb sync class device registering failed, rc=%d\n",
+				rc);
+			mutex_destroy(&chip->rgb_sync->lock);
+			return rc;
+		}
+
+		rc = somc_create_attrs(chip->rgb_sync->cdev.dev,
+				       somc_rgbcommon_attrs,
+				       ARRAY_SIZE(somc_rgbcommon_attrs));
+		if (rc < 0) {
+			dev_err(chip->dev,
+				"Create rgb sync attributes failed, rc=%d\n",
+				rc);
+			mutex_destroy(&chip->rgb_sync->lock);
+			return rc;
+		}
+		chip->rgb_sync->attrs_created = true;
+	}
+#endif
+
 	for (i = 0; i < chip->num_leds; i++) {
 		led = &chip->leds[i];
 		mutex_init(&led->lock);
 		led->cdev.name = led->label;
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+		led->cdev.max_brightness =
+			led->max_current ? led->max_current : LED_FULL;
+#else
 		led->cdev.max_brightness = LED_FULL;
+#endif
 		led->cdev.brightness_set_blocking = qpnp_tri_led_set_brightness;
 		led->cdev.brightness_get = qpnp_tri_led_get_brightness;
 		led->cdev.blink_set = qpnp_tri_led_set_blink;
@@ -431,17 +1004,50 @@ static int qpnp_tri_led_register(struct qpnp_tri_led_chip *chip)
 				goto err_out;
 			}
 		}
+
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+		rc = somc_create_attrs(led->cdev.dev, somc_rgbled_attrs,
+				       ARRAY_SIZE(somc_rgbled_attrs));
+		if (rc < 0) {
+			dev_err(chip->dev,
+				"Create Sony RGB attributes for %s failed, rc=%d\n",
+				led->label, rc);
+			sysfs_remove_files(&led->cdev.dev->kobj, breath_attrs);
+			goto err_out;
+		}
+		led->somc_attrs_created = true;
+#endif
 	}
 
 	return 0;
 
 err_out:
 	for (j = 0; j <= i; j++) {
-		if (j < i)
+		if (j < i) {
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+			if (chip->leds[j].somc_attrs_created) {
+				somc_remove_attrs(chip->leds[j].cdev.dev,
+						  somc_rgbled_attrs,
+						  ARRAY_SIZE(somc_rgbled_attrs));
+				chip->leds[j].somc_attrs_created = false;
+			}
+#endif
 			sysfs_remove_files(&chip->leds[j].cdev.dev->kobj,
 					breath_attrs);
+		}
 		mutex_destroy(&chip->leds[j].lock);
 	}
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	if (chip->rgb_sync) {
+		if (chip->rgb_sync->attrs_created) {
+			somc_remove_attrs(chip->rgb_sync->cdev.dev,
+					  somc_rgbcommon_attrs,
+					  ARRAY_SIZE(somc_rgbcommon_attrs));
+			chip->rgb_sync->attrs_created = false;
+		}
+		mutex_destroy(&chip->rgb_sync->lock);
+	}
+#endif
 	return rc;
 }
 
@@ -468,6 +1074,39 @@ static int qpnp_tri_led_hw_init(struct qpnp_tri_led_chip *chip)
 	}
 
 	chip->subtype = val;
+
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	/*
+	 * Select VPH_PWR source, configure ATC mask matching 4.4 qpnp_rgb_init(),
+	 * and explicitly turn off all TRILED current sinks and LPG outputs so any
+	 * bootloader-lit LED (such as S1 blue fastboot LED) is cleared at boot.
+	 */
+	rc = qpnp_tri_led_masked_write(chip, TRILED_REG_SRC_SEL,
+				       TRILED_SRC_MASK, TRILED_SRC_VPH_PWR);
+	if (rc < 0)
+		return rc;
+
+	rc = qpnp_tri_led_masked_write(chip, TRILED_REG_EN_CTL,
+				       TRILED_EN_CTL_MASK, 0);
+	if (rc < 0)
+		return rc;
+
+	rc = qpnp_tri_led_masked_write(chip, TRILED_REG_ATC_CTL,
+				       TRILED_EN_CTL_MASK, TRILED_EN_CTL_MASK);
+	if (rc < 0)
+		return rc;
+
+	if (chip->rgb_sync) {
+		int i;
+
+		for (i = 0; i < chip->num_leds; i++) {
+			rc = qpnp_lpg_somc_set_mode(chip->leds[i].pwm_dev,
+						    false);
+			if (rc < 0)
+				return rc;
+		}
+	}
+#endif
 
 	return 0;
 }
@@ -518,6 +1157,21 @@ static int qpnp_tri_led_parse_dt(struct qpnp_tri_led_chip *chip)
 	if (!chip->leds)
 		return -ENOMEM;
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	{
+		u32 rgb_sync_en = 0;
+
+		if (!of_property_read_u32(node, "qcom,rgb_sync",
+					  &rgb_sync_en) && rgb_sync_en) {
+			chip->rgb_sync = devm_kzalloc(chip->dev,
+						      sizeof(*chip->rgb_sync),
+						      GFP_KERNEL);
+			if (!chip->rgb_sync)
+				return -ENOMEM;
+		}
+	}
+#endif
+
 	for_each_available_child_of_node(node, child_node) {
 		rc = of_property_read_u32(child_node, "led-sources", &id);
 		if (rc) {
@@ -557,6 +1211,65 @@ static int qpnp_tri_led_parse_dt(struct qpnp_tri_led_chip *chip)
 
 		led->default_trigger = of_get_property(child_node,
 				"linux,default-trigger", NULL);
+
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+		{
+			u32 variation_num = SOMC_RGB_CURR_DEFAULT_PATTERN;
+			u32 *curr_table;
+			u32 j, curr_idx = 0;
+			u32 pwm_ch = led->pwm_dev->hwpwm;
+
+			if (of_property_read_u32(child_node,
+						 "somc,color_variation_max_num",
+						 &variation_num) < 0 ||
+			    variation_num == 0)
+				variation_num = SOMC_RGB_CURR_DEFAULT_PATTERN;
+
+			curr_table = kcalloc(variation_num *
+					     SOMC_RGB_CURR_UNIT_NUM,
+					     sizeof(u32), GFP_KERNEL);
+			if (curr_table &&
+			    !of_property_read_u32_array(
+				    child_node, "somc,max_current", curr_table,
+				    variation_num * SOMC_RGB_CURR_UNIT_NUM)) {
+				for (j = 0; j < variation_num; j++) {
+					curr_idx = j * SOMC_RGB_CURR_UNIT_NUM;
+					if (rgb_current_index ==
+					    curr_table[curr_idx])
+						break;
+				}
+				led->single_pwm_value =
+					curr_table[curr_idx + 1];
+				led->mix_pwm_value =
+					curr_table[curr_idx + 2];
+			} else {
+				led->single_pwm_value = SOMC_RGB_MAX_LEVEL - 1;
+				led->mix_pwm_value = SOMC_RGB_MAX_LEVEL - 1;
+			}
+			kfree(curr_table);
+
+			led->max_current = max(led->single_pwm_value,
+					       led->mix_pwm_value);
+			if (led->max_current >= SOMC_RGB_MAX_LEVEL)
+				led->max_current = SOMC_RGB_MAX_LEVEL - 1;
+
+			if (chip->rgb_sync) {
+				if (!of_property_read_u32(child_node,
+							  "somc,pwm-channel",
+							  &pwm_ch) &&
+				    pwm_ch < SOMC_LPG_CHANNEL_MAX) {
+					led->pwm_channel = pwm_ch;
+				} else if (led->pwm_dev->hwpwm <
+					   SOMC_LPG_CHANNEL_MAX) {
+					led->pwm_channel = led->pwm_dev->hwpwm;
+				} else {
+					return -EINVAL;
+				}
+				chip->rgb_sync->led_data[led->pwm_channel] =
+					led;
+			}
+		}
+#endif
 	}
 
 	return rc;
@@ -618,9 +1331,28 @@ static int qpnp_tri_led_remove(struct platform_device *pdev)
 
 	mutex_destroy(&chip->bus_lock);
 	for (i = 0; i < chip->num_leds; i++) {
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+		if (chip->leds[i].somc_attrs_created) {
+			somc_remove_attrs(chip->leds[i].cdev.dev,
+					  somc_rgbled_attrs,
+					  ARRAY_SIZE(somc_rgbled_attrs));
+			chip->leds[i].somc_attrs_created = false;
+		}
+#endif
 		sysfs_remove_files(&chip->leds[i].cdev.dev->kobj, breath_attrs);
 		mutex_destroy(&chip->leds[i].lock);
 	}
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	if (chip->rgb_sync) {
+		if (chip->rgb_sync->attrs_created) {
+			somc_remove_attrs(chip->rgb_sync->cdev.dev,
+					  somc_rgbcommon_attrs,
+					  ARRAY_SIZE(somc_rgbcommon_attrs));
+			chip->rgb_sync->attrs_created = false;
+		}
+		mutex_destroy(&chip->rgb_sync->lock);
+	}
+#endif
 	dev_set_drvdata(chip->dev, NULL);
 	return 0;
 }

@@ -251,6 +251,9 @@ struct flash_node_data {
 	int				max_current;
 	int				current_ma;
 	int				prev_current_ma;
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	int				duration_ms;
+#endif
 	u8				duration;
 	u8				id;
 	u8				ires_idx;
@@ -1981,10 +1984,151 @@ static ssize_t qpnp_flash_led_max_current_show(struct device *dev,
 	return snprintf(buf, PAGE_SIZE, "%d\n", max_current);
 }
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+/*
+ * Sony Yoshino Flash / Torch LED sysfs ABI and SW-strobe init support
+ * (libcameralight.so compatibility).
+ * Ported from Linux 4.4 drivers/leds/leds-qpnp-flash-v2.c:
+ *   Copyright (c) 2016-2018, The Linux Foundation. All rights reserved.
+ *   NOTE: This file has been modified by Sony Mobile Communications Inc.
+ *   Modifications are Copyright (c) 2016 Sony Mobile Communications Inc,
+ *   and licensed under the license of the file.
+ */
+static ssize_t qpnp_flash_led_fault_status_show(struct device *dev,
+						struct device_attribute *attr,
+						char *buf)
+{
+	struct led_classdev *led_cdev = dev_get_drvdata(dev);
+	struct flash_switch_data *snode =
+		container_of(led_cdev, struct flash_switch_data, cdev);
+	struct qpnp_flash_led *led = dev_get_drvdata(&snode->pdev->dev);
+	u8 val = 0;
+	int rc;
+
+	rc = qpnp_flash_led_read(led, FLASH_LED_REG_LED_STATUS1(led->base),
+				 &val);
+	if (rc < 0) {
+		pr_err("Unable to read fault status rc(%d)\n", rc);
+		return rc;
+	}
+
+	return scnprintf(buf, PAGE_SIZE, "%u\n", val);
+}
+
+static ssize_t qpnp_flash_led_strobe_type_store(struct device *dev,
+						struct device_attribute *attr,
+						const char *buf, size_t count)
+{
+	struct led_classdev *led_cdev = dev_get_drvdata(dev);
+	struct flash_node_data *fnode =
+		container_of(led_cdev, struct flash_node_data, cdev);
+	unsigned long state;
+	int ret;
+
+	ret = kstrtoul(buf, 10, &state);
+	if (ret)
+		return ret;
+
+	/* '0' for sw strobe; '1' for hw strobe */
+	if (state == 1)
+		fnode->strobe_ctrl |= FLASH_LED_HW_SW_STROBE_SEL_BIT;
+	else
+		fnode->strobe_ctrl &= ~FLASH_LED_HW_SW_STROBE_SEL_BIT;
+
+	return count;
+}
+
+static ssize_t qpnp_flash_led_duration_show(struct device *dev,
+					    struct device_attribute *attr,
+					    char *buf)
+{
+	struct led_classdev *led_cdev = dev_get_drvdata(dev);
+	struct flash_node_data *flash_node =
+		container_of(led_cdev, struct flash_node_data, cdev);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", flash_node->duration_ms);
+}
+
+static inline u8 get_safety_timer_code(u32 duration_ms);
+
+static ssize_t qpnp_flash_led_duration_store(struct device *dev,
+					     struct device_attribute *attr,
+					     const char *buf, size_t count)
+{
+	struct led_classdev *led_cdev = dev_get_drvdata(dev);
+	struct flash_node_data *flash_node =
+		container_of(led_cdev, struct flash_node_data, cdev);
+	unsigned long state;
+	int ret;
+
+	ret = kstrtoul(buf, 10, &state);
+	if (ret)
+		return ret;
+
+	flash_node->duration_ms = (int)state;
+	if (flash_node->duration_ms > 0)
+		flash_node->duration =
+			(u8)(get_safety_timer_code(flash_node->duration_ms) |
+			     FLASH_LED_SAFETY_TMR_ENABLE);
+	else
+		flash_node->duration = FLASH_LED_SAFETY_TMR_DISABLED;
+
+	return count;
+}
+
+static ssize_t qpnp_flash_led_ires_ua_show(struct device *dev,
+					   struct device_attribute *attr,
+					   char *buf)
+{
+	struct led_classdev *led_cdev = dev_get_drvdata(dev);
+	struct flash_node_data *flash_node =
+		container_of(led_cdev, struct flash_node_data, cdev);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", flash_node->ires_ua);
+}
+
+static ssize_t qpnp_flash_led_ires_ua_store(struct device *dev,
+					    struct device_attribute *attr,
+					    const char *buf, size_t count)
+{
+	struct led_classdev *led_cdev = dev_get_drvdata(dev);
+	struct flash_node_data *flash_node =
+		container_of(led_cdev, struct flash_node_data, cdev);
+	unsigned long state;
+	int ret;
+
+	ret = kstrtoul(buf, 10, &state);
+	if (ret)
+		return ret;
+
+	if (state < FLASH_LED_IRES_MIN_UA || state > FLASH_LED_IRES_DEFAULT_UA)
+		return -EINVAL;
+
+	flash_node->default_ires_ua = flash_node->ires_ua = (int)state;
+	flash_node->default_ires_idx = flash_node->ires_idx =
+		FLASH_LED_IRES_BASE -
+		(flash_node->ires_ua - FLASH_LED_IRES_MIN_UA) /
+			FLASH_LED_IRES_DIVISOR;
+
+	return count;
+}
+
+static struct device_attribute qpnp_flash_fnode_attrs[] = {
+	__ATTR(strobe, 0664, NULL, qpnp_flash_led_strobe_type_store),
+	__ATTR(duration, 0664, qpnp_flash_led_duration_show,
+	       qpnp_flash_led_duration_store),
+	__ATTR(ires_ua, 0664, qpnp_flash_led_ires_ua_show,
+	       qpnp_flash_led_ires_ua_store),
+};
+#endif /* CONFIG_ARCH_SONY_YOSHINO */
+
 /* sysfs attributes exported by flash_led */
 static struct device_attribute qpnp_flash_led_attrs[] = {
 	__ATTR(max_current, 0664, qpnp_flash_led_max_current_show, NULL),
 	__ATTR(enable, 0664, NULL, qpnp_flash_led_prepare_store),
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	__ATTR(fault_status, 0440, qpnp_flash_led_fault_status_show, NULL),
+#endif
 };
 
 /* irq handler */
@@ -2153,7 +2297,11 @@ static int qpnp_flash_led_parse_strobe_sel_dt(struct qpnp_flash_led *led,
 						"qcom,hw-strobe-edge-trigger");
 		active_high = !of_property_read_bool(node,
 						"qcom,hw-strobe-active-low");
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+		hw_strobe = !of_property_read_bool(node, "somc,sw-strobe-init");
+#else
 		hw_strobe = 1;
+#endif
 	} else if (fnode->strobe_sel == LPG_STROBE) {
 		/* LPG strobe requires level trigger and active high */
 		edge_trigger = 0;
@@ -2275,6 +2423,9 @@ static int qpnp_flash_led_parse_each_led_dt(struct qpnp_flash_led *led,
 	fnode->duration = FLASH_LED_SAFETY_TMR_DISABLED;
 	rc = of_property_read_u32(node, "qcom,duration-ms", &val);
 	if (!rc) {
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+		fnode->duration_ms = (int)val;
+#endif
 		fnode->duration = get_safety_timer_code(val);
 		if (fnode->duration)
 			fnode->duration |= FLASH_LED_SAFETY_TMR_ENABLE;
@@ -3204,6 +3355,36 @@ static int qpnp_flash_led_probe(struct platform_device *pdev)
 		goto unreg_notifier;
 	}
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	if (led->pdata->hw_strobe_option >= 0) {
+		rc = qpnp_flash_led_masked_write(
+			led, FLASH_LED_REG_STROBE_CFG(led->base),
+			FLASH_LED_STROBE_MASK, led->pdata->hw_strobe_option);
+		if (rc < 0)
+			goto unreg_notifier;
+	}
+	for (i = 0; i < led->num_fnodes; i++) {
+		rc = qpnp_flash_led_masked_write(
+			led,
+			FLASH_LED_REG_STROBE_CTRL(led->base + led->fnode[i].id),
+			FLASH_HW_STROBE_MASK, led->fnode[i].strobe_ctrl);
+		if (rc < 0)
+			goto unreg_notifier;
+	}
+
+	for (i = 0; i < led->num_fnodes; i++) {
+		for (j = 0; j < ARRAY_SIZE(qpnp_flash_fnode_attrs); j++) {
+			rc = sysfs_create_file(&led->fnode[i].cdev.dev->kobj,
+					       &qpnp_flash_fnode_attrs[j].attr);
+			if (rc < 0) {
+				pr_err("fnode sysfs creation failed, rc=%d\n",
+				       rc);
+				goto sysfs_fnode_fail;
+			}
+		}
+	}
+#endif
+
 	for (i = 0; i < led->num_snodes; i++) {
 		for (j = 0; j < ARRAY_SIZE(qpnp_flash_led_attrs); j++) {
 			rc = sysfs_create_file(&led->snode[i].cdev.dev->kobj,
@@ -3237,6 +3418,21 @@ sysfs_fail:
 					&qpnp_flash_led_attrs[j].attr);
 	}
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	i = led->num_fnodes;
+	j = 0;
+sysfs_fnode_fail:
+	for (--j; j >= 0; j--)
+		sysfs_remove_file(&led->fnode[i].cdev.dev->kobj,
+				  &qpnp_flash_fnode_attrs[j].attr);
+
+	for (--i; i >= 0; i--) {
+		for (j = 0; j < ARRAY_SIZE(qpnp_flash_fnode_attrs); j++)
+			sysfs_remove_file(&led->fnode[i].cdev.dev->kobj,
+					  &qpnp_flash_fnode_attrs[j].attr);
+	}
+#endif
+
 	i = led->num_snodes;
 unreg_notifier:
 	power_supply_unreg_notifier(&led->nb);
@@ -3268,6 +3464,14 @@ static int qpnp_flash_led_remove(struct platform_device *pdev)
 
 	while (i > 0)
 		led_classdev_unregister(&led->snode[--i].cdev);
+
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	for (i = 0; i < led->num_fnodes; i++) {
+		for (j = 0; j < ARRAY_SIZE(qpnp_flash_fnode_attrs); j++)
+			sysfs_remove_file(&led->fnode[i].cdev.dev->kobj,
+					  &qpnp_flash_fnode_attrs[j].attr);
+	}
+#endif
 
 	i = led->num_fnodes;
 	while (i > 0)

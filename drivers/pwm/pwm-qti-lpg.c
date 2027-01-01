@@ -1333,6 +1333,290 @@ static const struct pwm_ops qpnp_lpg_pwm_ops = {
 	.owner = THIS_MODULE,
 };
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+/*
+ * Sony Yoshino 9-bit raw PWM / LUT synchronization helpers for PMI8998 RGB LED.
+ * Adapted from Linux 4.4 drivers/pwm/pwm-qpnp.c:
+ *   Copyright (c) 2012-2017, 2019 The Linux Foundation. All rights reserved.
+ *   NOTE: This file has been modified by Sony Mobile Communications Inc.
+ *   Modifications are Copyright (c) 2016 Sony Mobile Communications Inc,
+ *   and licensed under the license of the file.
+ */
+#define SOMC_LPG_RAW_PWM_MAX		511
+#define SOMC_LPG_LUT_MAX_INDEX		63
+#define SOMC_LPG_RAMP_CTRL_MASK		GENMASK(5, 0)
+#define SOMC_LPG_PAUSE_MSB_MASK		GENMASK(2, 0)
+#define SOMC_LPG_STEP_MSB_MASK		BIT(0)
+
+static struct qpnp_lpg_channel *
+qpnp_lpg_from_pwm_dev_somc(struct pwm_device *pwm)
+{
+	if (IS_ERR_OR_NULL(pwm) || !pwm->chip ||
+	    pwm->chip->ops != &qpnp_lpg_pwm_ops)
+		return NULL;
+
+	return pwm_dev_to_qpnp_lpg(pwm->chip, pwm);
+}
+
+int qpnp_lpg_somc_set_mode(struct pwm_device *pwm, bool lut_mode)
+{
+	struct qpnp_lpg_channel *lpg = qpnp_lpg_from_pwm_dev_somc(pwm);
+	struct qpnp_lpg_lut *lut;
+	u8 mask, val;
+	int rc;
+
+	if (!lpg)
+		return -EINVAL;
+
+	lut = lpg->chip->lut;
+	if (lut_mode && (!lut || lpg->chip->use_sdam))
+		return -EOPNOTSUPP;
+
+	lpg->src_sel = lut_mode ? LUT_PATTERN : PWM_VALUE;
+	lpg->current_period_ns = 0;
+	lpg->current_duty_ns = 0;
+
+	mask = LPG_PWM_SRC_SELECT_MASK | LPG_EN_LPG_OUT_BIT |
+	       LPG_EN_RAMP_GEN_MASK;
+	val = lpg->src_sel << LPG_PWM_SRC_SELECT_SHIFT;
+	rc = qpnp_lpg_masked_write(lpg, REG_LPG_ENABLE_CONTROL, mask, val);
+	if (rc < 0)
+		return rc;
+
+	rc = qpnp_lpg_set_glitch_removal(lpg, false);
+	if (rc < 0)
+		return rc;
+
+	if (lut && !lpg->chip->use_sdam && lpg->lpg_idx < 6) {
+		mutex_lock(&lut->lock);
+		rc = qpnp_lut_masked_write(lut, REG_LPG_LUT_RAMP_CONTROL,
+					   BIT(lpg->lpg_idx), 0);
+		mutex_unlock(&lut->lock);
+	}
+
+	return rc;
+}
+EXPORT_SYMBOL_GPL(qpnp_lpg_somc_set_mode);
+
+int qpnp_lpg_somc_config_direct_9bit(struct pwm_device *pwm, u16 pwm_value,
+				     bool enable)
+{
+	struct qpnp_lpg_channel *lpg = qpnp_lpg_from_pwm_dev_somc(pwm);
+	u8 mask, val;
+	int rc;
+
+	if (!lpg)
+		return -EINVAL;
+
+	if (pwm_value > SOMC_LPG_RAW_PWM_MAX)
+		pwm_value = SOMC_LPG_RAW_PWM_MAX;
+
+	lpg->src_sel = PWM_VALUE;
+	lpg->current_period_ns = 0;
+	lpg->current_duty_ns = 0;
+	mask = LPG_PWM_SRC_SELECT_MASK | LPG_EN_LPG_OUT_BIT |
+	       LPG_EN_RAMP_GEN_MASK;
+
+	/*
+	 * Disable LPG output before updating 9-bit PWM period/value so
+	 * PMI8998 SUBTYPE_LPG latches the new PWM value cleanly on re-enable,
+	 * matching 4.4 qpnp_rgb_set_direct().
+	 */
+	val = PWM_VALUE << LPG_PWM_SRC_SELECT_SHIFT;
+	rc = qpnp_lpg_masked_write(lpg, REG_LPG_ENABLE_CONTROL, mask, val);
+	if (rc < 0)
+		return rc;
+
+	rc = qpnp_lpg_set_glitch_removal(lpg, false);
+	if (rc < 0)
+		return rc;
+
+	if (!enable || pwm_value == 0) {
+		lpg->pwm_config.pwm_value = 0;
+		return 0;
+	}
+
+	/* 9-bit, 19.2 MHz, prediv 5, exp 3 -> 1.066667 ms period */
+	lpg->pwm_config.pwm_size = 9;
+	lpg->pwm_config.pwm_clk = 19200000;
+	lpg->pwm_config.prediv = 5;
+	lpg->pwm_config.clk_exp = 3;
+	lpg->pwm_config.pwm_value = pwm_value;
+
+	rc = qpnp_lpg_set_pwm_config(lpg);
+	if (rc < 0)
+		return rc;
+
+	rc = qpnp_lpg_set_glitch_removal(lpg, true);
+	if (rc < 0)
+		return rc;
+
+	val = (PWM_VALUE << LPG_PWM_SRC_SELECT_SHIFT) | LPG_EN_LPG_OUT_BIT;
+	return qpnp_lpg_masked_write(lpg, REG_LPG_ENABLE_CONTROL, mask, val);
+}
+EXPORT_SYMBOL_GPL(qpnp_lpg_somc_config_direct_9bit);
+
+int qpnp_lpg_somc_config_lut_9bit(struct pwm_device *pwm, const int *raw_lut,
+				  u8 lo_idx, u8 idx_len, u16 step_ms,
+				  u8 pause_hi, u8 pause_lo)
+{
+	struct qpnp_lpg_channel *lpg = qpnp_lpg_from_pwm_dev_somc(pwm);
+	struct qpnp_lpg_lut *lut;
+	u8 hi_idx, addr, lsb, msb, mask, val;
+	u16 pwm_val;
+	int i, rc;
+
+	if (!lpg || !raw_lut)
+		return -EINVAL;
+
+	lut = lpg->chip->lut;
+	if (!lut || lpg->chip->use_sdam)
+		return -EOPNOTSUPP;
+
+	if (lo_idx < 1 || idx_len < 1 ||
+	    (u32)lo_idx + idx_len - 1 > SOMC_LPG_LUT_MAX_INDEX)
+		return -EINVAL;
+
+	hi_idx = lo_idx + idx_len - 1;
+	if (step_ms > SOMC_LPG_RAW_PWM_MAX)
+		step_ms = SOMC_LPG_RAW_PWM_MAX;
+
+	/* 9-bit, 19.2 MHz, prediv 5, exp 3 -> 1.066667 ms period */
+	lpg->src_sel = LUT_PATTERN;
+	lpg->current_period_ns = 0;
+	lpg->current_duty_ns = 0;
+	lpg->pwm_config.pwm_size = 9;
+	lpg->pwm_config.pwm_clk = 19200000;
+	lpg->pwm_config.prediv = 5;
+	lpg->pwm_config.clk_exp = 3;
+
+	rc = qpnp_lpg_set_pwm_config(lpg);
+	if (rc < 0)
+		return rc;
+
+	rc = qpnp_lpg_set_glitch_removal(lpg, false);
+	if (rc < 0)
+		return rc;
+
+	/*
+	 * PMI8998 hardware LUT index 1 starts at offset 0x42 (REG_LPG_LUT_1_LSB),
+	 * matching 4.4 qpnp_lpg_change_table(): 0xb042 + (lo_index - 1) * 2.
+	 */
+	mutex_lock(&lut->lock);
+	addr = REG_LPG_LUT_1_LSB + (lo_idx - 1) * 2;
+	for (i = 0; i < idx_len; i++) {
+		if (raw_lut[i] <= 0)
+			pwm_val = 0;
+		else if (raw_lut[i] > SOMC_LPG_RAW_PWM_MAX)
+			pwm_val = SOMC_LPG_RAW_PWM_MAX;
+		else
+			pwm_val = (u16)raw_lut[i];
+
+		lsb = pwm_val & 0xff;
+		msb = (pwm_val >> 8) & LPG_LUT_VALUE_MSB_MASK;
+
+		rc = qpnp_lut_write(lut, addr++, lsb);
+		if (rc < 0) {
+			mutex_unlock(&lut->lock);
+			return rc;
+		}
+
+		rc = qpnp_lut_masked_write(lut, addr++,
+					   LPG_LUT_VALUE_MSB_MASK, msb);
+		if (rc < 0) {
+			mutex_unlock(&lut->lock);
+			return rc;
+		}
+	}
+	mutex_unlock(&lut->lock);
+
+	lpg->ramp_config.step_ms = step_ms;
+	lpg->ramp_config.lo_idx = lo_idx;
+	lpg->ramp_config.hi_idx = hi_idx;
+	lpg->ramp_config.pause_hi_count = pause_hi;
+	lpg->ramp_config.pause_lo_count = pause_lo;
+	lpg->ramp_config.ramp_dir_low_to_hi = true;
+	lpg->ramp_config.pattern_repeat = true;
+	lpg->ramp_config.toggle = false;
+
+	rc = qpnp_lpg_write(lpg, REG_LPG_RAMP_STEP_DURATION_LSB,
+			    step_ms & 0xff);
+	if (rc < 0)
+		return rc;
+
+	rc = qpnp_lpg_masked_write(lpg, REG_LPG_RAMP_STEP_DURATION_MSB,
+				   SOMC_LPG_STEP_MSB_MASK,
+				   (step_ms >> 8) & SOMC_LPG_STEP_MSB_MASK);
+	if (rc < 0)
+		return rc;
+
+	rc = qpnp_lpg_masked_write(lpg, REG_LPG_HI_INDEX,
+				   LPG_HI_LO_IDX_MASK, hi_idx);
+	if (rc < 0)
+		return rc;
+
+	rc = qpnp_lpg_masked_write(lpg, REG_LPG_LO_INDEX,
+				   LPG_HI_LO_IDX_MASK, lo_idx);
+	if (rc < 0)
+		return rc;
+
+	rc = qpnp_lpg_write(lpg, REG_LPG_PAUSE_HI_MULTIPLIER, pause_hi);
+	if (rc < 0)
+		return rc;
+
+	rc = qpnp_lpg_masked_write(lpg, REG_LPG_PAUSE_HI_MULTIPLIER + 1,
+				   SOMC_LPG_PAUSE_MSB_MASK, 0);
+	if (rc < 0)
+		return rc;
+
+	rc = qpnp_lpg_write(lpg, REG_LPG_PAUSE_LO_MULTIPLIER, pause_lo);
+	if (rc < 0)
+		return rc;
+
+	rc = qpnp_lpg_masked_write(lpg, REG_LPG_PAUSE_LO_MULTIPLIER + 1,
+				   SOMC_LPG_PAUSE_MSB_MASK, 0);
+	if (rc < 0)
+		return rc;
+
+	mask = LPG_PATTERN_EN_PAUSE_LO | LPG_PATTERN_EN_PAUSE_HI |
+	       LPG_PATTERN_RAMP_TOGGLE | LPG_PATTERN_REPEAT |
+	       LPG_PATTERN_RAMP_LO_TO_HI;
+	val = LPG_PATTERN_RAMP_LO_TO_HI | LPG_PATTERN_REPEAT |
+	      LPG_PATTERN_EN_PAUSE_HI | LPG_PATTERN_EN_PAUSE_LO;
+	rc = qpnp_lpg_masked_write(lpg, REG_LPG_PATTERN_CONFIG, mask, val);
+	if (rc < 0)
+		return rc;
+
+	mask = LPG_PWM_SRC_SELECT_MASK | LPG_EN_LPG_OUT_BIT |
+	       LPG_EN_RAMP_GEN_MASK;
+	val = LPG_EN_LPG_OUT_BIT | LPG_EN_RAMP_GEN_MASK;
+	return qpnp_lpg_masked_write(lpg, REG_LPG_ENABLE_CONTROL, mask, val);
+}
+EXPORT_SYMBOL_GPL(qpnp_lpg_somc_config_lut_9bit);
+
+int qpnp_lpg_somc_start_lut_ramp(struct pwm_device *pwm, u8 ramp_control)
+{
+	struct qpnp_lpg_channel *lpg = qpnp_lpg_from_pwm_dev_somc(pwm);
+	struct qpnp_lpg_lut *lut;
+	int rc;
+
+	if (!lpg)
+		return -EINVAL;
+
+	lut = lpg->chip->lut;
+	if (!lut || lpg->chip->use_sdam)
+		return -EOPNOTSUPP;
+
+	mutex_lock(&lut->lock);
+	rc = qpnp_lut_masked_write(lut, REG_LPG_LUT_RAMP_CONTROL,
+				   SOMC_LPG_RAMP_CTRL_MASK, ramp_control);
+	mutex_unlock(&lut->lock);
+
+	return rc;
+}
+EXPORT_SYMBOL_GPL(qpnp_lpg_somc_start_lut_ramp);
+#endif /* CONFIG_ARCH_SONY_YOSHINO */
+
 static int qpnp_get_lpg_channels(struct qpnp_lpg_chip *chip, u32 *base)
 {
 	int rc;

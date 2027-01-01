@@ -784,4 +784,49 @@ static inline void pwmchip_sysfs_unexport(struct pwm_chip *chip)
 }
 #endif /* CONFIG_PWM_SYSFS */
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+/*
+ * Sony Yoshino 9-bit raw PWM / LUT synchronization helpers for PMI8998 LPG.
+ * Adapted from Linux 4.4 drivers/pwm/pwm-qpnp.c:
+ *   Copyright (c) 2012-2017, 2019 The Linux Foundation. All rights reserved.
+ *   NOTE: This file has been modified by Sony Mobile Communications Inc.
+ *   Modifications are Copyright (c) 2016 Sony Mobile Communications Inc,
+ *   and licensed under the license of the file.
+ */
+#if IS_ENABLED(CONFIG_PWM_QTI_LPG)
+int qpnp_lpg_somc_set_mode(struct pwm_device *pwm, bool lut_mode);
+int qpnp_lpg_somc_config_direct_9bit(struct pwm_device *pwm, u16 pwm_value,
+				     bool enable);
+int qpnp_lpg_somc_config_lut_9bit(struct pwm_device *pwm, const int *raw_lut,
+				  u8 lo_idx, u8 idx_len, u16 step_ms,
+				  u8 pause_hi, u8 pause_lo);
+int qpnp_lpg_somc_start_lut_ramp(struct pwm_device *pwm, u8 ramp_control);
+#else
+static inline int qpnp_lpg_somc_set_mode(struct pwm_device *pwm, bool lut_mode)
+{
+	return -ENODEV;
+}
+
+static inline int qpnp_lpg_somc_config_direct_9bit(struct pwm_device *pwm,
+						   u16 pwm_value, bool enable)
+{
+	return -ENODEV;
+}
+
+static inline int qpnp_lpg_somc_config_lut_9bit(struct pwm_device *pwm,
+						const int *raw_lut, u8 lo_idx,
+						u8 idx_len, u16 step_ms,
+						u8 pause_hi, u8 pause_lo)
+{
+	return -ENODEV;
+}
+
+static inline int qpnp_lpg_somc_start_lut_ramp(struct pwm_device *pwm,
+					       u8 ramp_control)
+{
+	return -ENODEV;
+}
+#endif
+#endif /* CONFIG_ARCH_SONY_YOSHINO */
+
 #endif /* __LINUX_PWM_H */
