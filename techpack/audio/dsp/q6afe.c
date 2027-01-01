@@ -3213,6 +3213,15 @@ static int afe_send_port_topology_id(u16 port_id)
 	int ret = 0;
 
 	ret = afe_port_topology_deregister(port_id);
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	/*
+	 * MSM8998 ADSP does not support AVCS build version queries
+	 * (-EOPNOTSUPP), so topology deregister is unsupported and must
+	 * be skipped rather than aborting AFE_PARAM_ID_SET_TOPOLOGY.
+	 */
+	if (ret == -EOPNOTSUPP)
+		ret = 0;
+#endif
 	if (ret < 0) {
 		pr_err("%s: AFE deregister topology for port 0x%x failed %d\n",
 			__func__, port_id, ret);
