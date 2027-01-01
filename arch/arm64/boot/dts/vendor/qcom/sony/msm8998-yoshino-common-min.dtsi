@@ -1130,3 +1130,25 @@
 &pmi8998_switch2 {
 	status = "disabled";
 };
+
+/*
+ * Sony Yoshino Hall IC cover sensor (bu520x1nvx).
+ * Ported from Linux 4.4 kernel/sony/msm8998:
+ * - arch/arm/boot/dts/qcom/msm8998-yoshino-common.dtsi
+ *   (NOTE: This file has been modified by Sony Mobile Communications Inc.
+ *    Modifications are Copyright (c) 2016 Sony Mobile Communications Inc,
+ *    and licensed under the license of the file.)
+ */
+&soc {
+	bu520x1nvx {
+		compatible = "rohm,bu520x1nvx";
+
+		acc_cover {
+			label = "lid";
+			gpios = <&tlmm 124 0x1>;
+			lid-pin = <1>;
+			open-debounce-interval = <120>;
+			close-debounce-interval = <300>;
+		};
+	};
+};
