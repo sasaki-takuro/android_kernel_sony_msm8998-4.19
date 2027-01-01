@@ -908,3 +908,58 @@
 		pinctrl-2 = <&msm_gpio_121>;
 	};
 };
+
+/*
+ * WCD9335 (Tasha) sound card and SLIMbus codec settings for Sony Yoshino,
+ * plus disablement of unused WCD934x (Tavil) sound card and BLSP2 QUP4 SPI10.
+ * Ported from Linux 4.4 kernel/sony/msm8998:
+ * - arch/arm/boot/dts/qcom/msm8998-yoshino-common.dtsi
+ *   (NOTE: This file has been modified by Sony Mobile Communications Inc.
+ *    Modifications are Copyright (c) 2016 Sony Mobile Communications Inc,
+ *    and licensed under the license of the file.)
+ * - arch/arm/boot/dts/qcom/msm8998-mtp.dtsi
+ *   (Copyright (c) 2016-2018, The Linux Foundation. All rights reserved.
+ *    NOTE: This file has been modified by Sony Mobile Communications Inc.
+ *    Modifications are Copyright (c) 2016 Sony Mobile Communications Inc,
+ *    and licensed under the license of the file.)
+ */
+&snd_9335 {
+	qcom,msm-mbhc-hphl-swh = <1>;
+	qcom,mbhc-audio-jack-type = "6-pole-jack";
+	/delete-property/ qcom,hph-en0-gpio;
+	/delete-property/ qcom,hph-en1-gpio;
+	/delete-property/ qcom,us-euro-gpios;
+	qcom,audio-routing =
+		"AIF4 VI", "MCLK",
+		"RX_BIAS", "MCLK",
+		"MADINPUT", "MCLK",
+		"AMIC2", "MIC BIAS2",
+		"MIC BIAS2", "Headset Mic",
+		"MIC BIAS2", "ANCRight Headset Mic",
+		"AMIC3", "MIC BIAS3",
+		"MIC BIAS3", "ANCLeft Headset Mic",
+		"DMIC0", "MIC BIAS1",
+		"MIC BIAS1", "Digital Mic0",
+		"DMIC3", "MIC BIAS4",
+		"MIC BIAS4", "Digital Mic3",
+		"SpkrLeft IN", "SPK1 OUT",
+		"SpkrRight IN", "SPK2 OUT";
+};
+
+&slim_aud {
+	tasha_codec {
+		qcom,cdc-micbias1-mv = <1800>;
+		qcom,cdc-micbias2-mv = <1800>;
+		qcom,cdc-micbias3-mv = <1800>;
+		qcom,cdc-micbias4-mv = <1800>;
+		qcom,cdc-dmic-sample-rate = <2400000>;
+	};
+};
+
+&snd_934x {
+	status = "disabled";
+};
+
+&spi_10 {
+	status = "disabled";
+};
