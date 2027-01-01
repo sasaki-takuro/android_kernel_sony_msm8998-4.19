@@ -1805,6 +1805,33 @@ static void init_all_completions(struct subsys_device *subsys_dev)
 	init_completion(&subsys_dev->shutdown_ack);
 }
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+/*
+ * Match Linux 4.4 msm8998 subsys0..subsys6 numbering expected by vendor
+ * genfscon/file_contexts rules on /vendor/etc/selinux/.
+ */
+static int somc_subsys_fixed_id(const char *name)
+{
+	if (!name)
+		return -1;
+	if (!strcmp(name, "ipa_fws"))
+		return 0;
+	if (!strcmp(name, "venus"))
+		return 1;
+	if (!strcmp(name, "spss"))
+		return 2;
+	if (!strcmp(name, "a540_zap"))
+		return 3;
+	if (!strcmp(name, "adsp"))
+		return 4;
+	if (!strcmp(name, "slpi"))
+		return 5;
+	if (!strcmp(name, "modem"))
+		return 6;
+	return -1;
+}
+#endif
+
 struct subsys_device *subsys_register(struct subsys_desc *desc)
 {
 	struct subsys_device *subsys;
@@ -1843,7 +1870,20 @@ struct subsys_device *subsys_register(struct subsys_desc *desc)
 	spin_lock_init(&subsys->track.s_lock);
 	init_subsys_timer(desc);
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	{
+		int fixed_id = somc_subsys_fixed_id(desc ? desc->name : NULL);
+
+		if (fixed_id >= 0)
+			subsys->id = ida_simple_get(&subsys_ida, fixed_id,
+						    fixed_id + 1, GFP_KERNEL);
+		else
+			subsys->id = ida_simple_get(&subsys_ida, 7, 0,
+						    GFP_KERNEL);
+	}
+#else
 	subsys->id = ida_simple_get(&subsys_ida, 0, 0, GFP_KERNEL);
+#endif
 	if (subsys->id < 0) {
 		wakeup_source_unregister(subsys->ssr_wlock);
 		ret = subsys->id;
