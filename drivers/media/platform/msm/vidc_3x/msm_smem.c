@@ -24,6 +24,10 @@
 #include "media/msm_vidc.h"
 #include "msm_vidc_debug.h"
 #include "msm_vidc_resources.h"
+#if defined(CONFIG_ARCH_SONY_YOSHINO) && defined(CONFIG_ION_LEGACY)
+#include <linux/kernel.h>
+#include "../../../../staging/android/ion/ion_legacy.h"
+#endif
 
 
 static int msm_dma_get_device_address(struct dma_buf *dbuf, unsigned long align,
@@ -569,6 +573,9 @@ int msm_smem_cache_operations(struct dma_buf *dbuf,
 {
 	int rc = 0;
 	unsigned long flags = 0;
+#if defined(CONFIG_ARCH_SONY_YOSHINO) && defined(CONFIG_ION_LEGACY)
+	unsigned int cmd = 0;
+#endif
 
 	if (!dbuf) {
 		dprintk(VIDC_ERR, "%s: Invalid params\n", __func__);
@@ -585,6 +592,39 @@ int msm_smem_cache_operations(struct dma_buf *dbuf,
 		return rc;
 	}
 
+#if defined(CONFIG_ARCH_SONY_YOSHINO) && defined(CONFIG_ION_LEGACY)
+	/*
+	 * Match MSM8998 4.4 drivers/media/platform/msm/vidc/msm_smem.c
+	 * ion_cache_operations(): sync cached ION buffers directly via
+	 * ion_legacy_sync_buffer() across all scatterlist segments so
+	 * multi-segment buffers attached to kgsl-3d0 do not fail with
+	 * -EINVAL in ion_sgl_sync_range().
+	 */
+	if (offset > UINT_MAX || size > UINT_MAX) {
+		dprintk(VIDC_ERR, "%s: invalid range offset=%lu size=%lu\n",
+			__func__, offset, size);
+		return -EINVAL;
+	}
+
+	switch (cache_op) {
+	case SMEM_CACHE_CLEAN:
+		cmd = ION_IOC_CLEAN_CACHES;
+		break;
+	case SMEM_CACHE_INVALIDATE:
+		cmd = ION_IOC_INV_CACHES;
+		break;
+	case SMEM_CACHE_CLEAN_INVALIDATE:
+		cmd = ION_IOC_CLEAN_INV_CACHES;
+		break;
+	default:
+		dprintk(VIDC_ERR, "%s: cache (%d) operation not supported\n",
+			__func__, cache_op);
+		return -EINVAL;
+	}
+
+	return ion_legacy_sync_buffer(dbuf, (unsigned int)offset,
+				      (unsigned int)size, cmd);
+#else
 	switch (cache_op) {
 	case SMEM_CACHE_CLEAN:
 	case SMEM_CACHE_CLEAN_INVALIDATE:
@@ -611,6 +651,7 @@ int msm_smem_cache_operations(struct dma_buf *dbuf,
 	}
 
 	return rc;
+#endif
 }
 
 struct context_bank_info *msm_smem_get_context_bank(u32 session_type,
