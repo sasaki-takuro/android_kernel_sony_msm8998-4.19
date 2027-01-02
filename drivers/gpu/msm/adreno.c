@@ -2735,6 +2735,20 @@ static int adreno_prop_u32(struct kgsl_device *device,
 	return copy_prop(param, &val, sizeof(val));
 }
 
+static int adreno_prop_ib_timeout(struct kgsl_device *device,
+		struct kgsl_device_getproperty *param)
+{
+	unsigned int ib_timeout = adreno_drawobj_timeout;
+
+	if (ib_timeout == 0 || param->sizebytes != sizeof(ib_timeout))
+		return -EINVAL;
+
+	if (copy_to_user(param->value, &ib_timeout, sizeof(ib_timeout)))
+		return -EFAULT;
+
+	return 0;
+}
+
 static const struct {
 	int type;
 	int (*func)(struct kgsl_device *device,
@@ -2754,6 +2768,7 @@ static const struct {
 	{ KGSL_PROP_DEVICE_BITNESS, adreno_prop_u32 },
 	{ KGSL_PROP_SPEED_BIN, adreno_prop_u32 },
 	{ KGSL_PROP_GAMING_BIN, adreno_prop_gaming_bin },
+	{ KGSL_PROP_IB_TIMEOUT, adreno_prop_ib_timeout },
 };
 
 static int adreno_getproperty(struct kgsl_device *device,
