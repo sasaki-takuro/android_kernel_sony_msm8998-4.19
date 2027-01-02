@@ -14,6 +14,7 @@
 #include <linux/delay.h>
 #include <linux/module.h>
 #include <linux/of.h>
+#include <linux/stddef.h>
 #include <linux/irqreturn.h>
 #include <soc/qcom/scm.h>
 #include "msm_csid.h"
@@ -923,6 +924,20 @@ static int32_t msm_csid_cmd(struct csid_device *csid_dev, void *arg)
 		struct msm_camera_csid_vc_cfg *vc_cfg = NULL;
 		int i = 0;
 
+#ifdef CONFIG_SONY_CAM_V4L2
+		memset(&csid_params, 0, sizeof(csid_params));
+		if (copy_from_user(&csid_params,
+			(void __user *)cdata->cfg.csid_params,
+			offsetofend(struct msm_camera_csid_params,
+				    csi_3p_sel))) {
+			pr_err("%s: %d failed\n", __func__, __LINE__);
+			rc = -EFAULT;
+			break;
+		}
+		csid_params.is_secure = 0;
+		csid_params.topology = 0;
+		csid_params.is_streamon = 0;
+#else
 		if (copy_from_user(&csid_params,
 			(void __user *)cdata->cfg.csid_params,
 			sizeof(struct msm_camera_csid_params))) {
@@ -930,6 +945,7 @@ static int32_t msm_csid_cmd(struct csid_device *csid_dev, void *arg)
 			rc = -EFAULT;
 			break;
 		}
+#endif
 		if (csid_params.lut_params.num_cid < 1 ||
 			csid_params.lut_params.num_cid > MAX_CID) {
 			pr_err("%s: %d num_cid outside range\n",
@@ -1094,6 +1110,18 @@ static int32_t msm_csid_cmd32(struct csid_device *csid_dev, void *arg)
 		struct msm_camera_csid_params32 csid_params32;
 		struct msm_camera_csid_vc_cfg vc_cfg32;
 
+#ifdef CONFIG_SONY_CAM_V4L2
+		memset(&csid_params, 0, sizeof(csid_params));
+		memset(&csid_params32, 0, sizeof(csid_params32));
+		if (copy_from_user(&csid_params32,
+			(void __user *)compat_ptr(arg32->cfg.csid_params),
+			offsetofend(struct msm_camera_csid_params32,
+				    csi_3p_sel))) {
+			pr_err("%s: %d failed\n", __func__, __LINE__);
+			rc = -EFAULT;
+			break;
+		}
+#else
 		if (copy_from_user(&csid_params32,
 			(void __user *)compat_ptr(arg32->cfg.csid_params),
 			sizeof(struct msm_camera_csid_params32))) {
@@ -1101,13 +1129,20 @@ static int32_t msm_csid_cmd32(struct csid_device *csid_dev, void *arg)
 			rc = -EFAULT;
 			break;
 		}
+#endif
 
 		csid_params.lane_cnt = csid_params32.lane_cnt;
 		csid_params.lane_assign = csid_params32.lane_assign;
 		csid_params.phy_sel = csid_params32.phy_sel;
 		csid_params.csi_clk = csid_params32.csi_clk;
 		csid_params.csi_3p_sel = csid_params32.csi_3p_sel;
+#ifdef CONFIG_SONY_CAM_V4L2
+		csid_params.is_secure = 0;
+		csid_params.topology = 0;
+		csid_params.is_streamon = 0;
+#else
 		csid_params.is_secure = csid_params32.is_secure;
+#endif
 
 		lut_par32 = csid_params32.lut_params;
 		csid_params.lut_params.num_cid = lut_par32.num_cid;

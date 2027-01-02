@@ -11,6 +11,11 @@
  * GNU General Public License for more details.
  *
  */
+/*
+ * NOTE: This file has been modified by Sony Mobile Communications Inc.
+ * Modifications are Copyright (c) 2016 Sony Mobile Communications Inc,
+ * and licensed under the license of the file.
+ */
 
 #ifndef __CAMERA2_H__
 #define __CAMERA2_H__
@@ -81,6 +86,10 @@ struct msm_camera_gpio_num_info {
 	uint8_t valid[SENSOR_GPIO_MAX];
 };
 
+#ifdef CONFIG_SONY_CAM_V4L2
+struct msm_gpio_set_tbl;
+#endif
+
 struct msm_camera_gpio_conf {
 	void *cam_gpiomux_conf_tbl;
 	uint8_t cam_gpiomux_conf_tbl_size;
@@ -88,6 +97,10 @@ struct msm_camera_gpio_conf {
 	uint8_t cam_gpio_common_tbl_size;
 	struct gpio *cam_gpio_req_tbl;
 	uint8_t cam_gpio_req_tbl_size;
+#ifdef CONFIG_SONY_CAM_V4L2
+	struct msm_gpio_set_tbl *cam_gpio_set_tbl;
+	uint8_t cam_gpio_set_tbl_size;
+#endif
 	uint32_t gpio_no_mux;
 	uint32_t *camera_off_table;
 	uint8_t camera_off_table_size;

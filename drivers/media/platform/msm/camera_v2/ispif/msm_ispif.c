@@ -10,6 +10,11 @@
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
  */
+/*
+ * NOTE: This file has been modified by Sony Mobile Communications Inc.
+ * Modifications are Copyright (c) 2016 Sony Mobile Communications Inc,
+ * and licensed under the license of the file.
+ */
 
 #include <linux/delay.h>
 #include <linux/io.h>
@@ -424,6 +429,7 @@ err:
 static int msm_ispif_reset_hw(struct ispif_device *ispif)
 {
 	int rc = 0;
+	int disable_rc = 0;
 	long timeout = 0;
 
 	ispif->clk_idx = 0;
@@ -455,6 +461,7 @@ static int msm_ispif_reset_hw(struct ispif_device *ispif)
 	CDBG("%s: VFE0 done\n", __func__);
 
 	if (timeout <= 0) {
+		atomic_set(&ispif->reset_trig[VFE0], 0);
 		rc = -ETIMEDOUT;
 		pr_err("%s: VFE0 reset wait timeout\n", __func__);
 		goto clk_disable;
@@ -469,6 +476,7 @@ static int msm_ispif_reset_hw(struct ispif_device *ispif)
 				msecs_to_jiffies(500));
 		CDBG("%s: VFE1 done\n", __func__);
 		if (timeout <= 0) {
+			atomic_set(&ispif->reset_trig[VFE1], 0);
 			pr_err("%s: VFE1 reset wait timeout\n", __func__);
 			rc = -ETIMEDOUT;
 		}
@@ -476,14 +484,18 @@ static int msm_ispif_reset_hw(struct ispif_device *ispif)
 
 clk_disable:
 	if (ispif->clk_idx == 1) {
-		rc = rc ? rc : msm_camera_clk_enable(&ispif->pdev->dev,
+		disable_rc = msm_camera_clk_enable(&ispif->pdev->dev,
 			ispif->clk_info, ispif->clks,
 			ispif->num_clk, 0);
+		if (!rc)
+			rc = disable_rc;
 	}
 
 reg_disable:
-	rc = rc ? rc :  msm_ispif_set_regulators(ispif->vfe_vdd,
+	disable_rc = msm_ispif_set_regulators(ispif->vfe_vdd,
 					ispif->vfe_vdd_count, 0);
+	if (!rc)
+		rc = disable_rc;
 
 	return rc;
 }
@@ -1610,7 +1622,11 @@ static inline void msm_ispif_read_irq_status(struct ispif_irq_status *out,
 
 		ispif_process_irq(ispif, out, VFE0);
 	}
+#ifdef CONFIG_SONY_CAM_V4L2
+	if (ispif->vfe_info.num_vfe > 1) {
+#else
 	if (ispif->hw_num_isps > 1) {
+#endif
 		if (out[VFE1].ispifIrqStatus0 & RESET_DONE_IRQ) {
 			if (atomic_dec_and_test(&ispif->reset_trig[VFE1]))
 				complete(&ispif->reset_complete[VFE1]);
@@ -1761,15 +1777,17 @@ static int msm_ispif_init(struct ispif_device *ispif,
 	if (ispif->csid_version >= CSID_VERSION_V30 && !ispif->clk_mux_base) {
 		ispif->clk_mux_base = msm_camera_get_reg_base(ispif->pdev,
 							"csi_clk_mux", 1);
-		if (!ispif->clk_mux_base)
-			return -ENOMEM;
+		if (!ispif->clk_mux_base) {
+			rc = -ENOMEM;
+			goto error_irq;
+		}
 	}
 
 	rc = cam_config_ahb_clk(NULL, 0,
 			CAM_AHB_CLIENT_ISPIF, CAM_AHB_SVS_VOTE);
 	if (rc < 0) {
 		pr_err("%s: failed to vote for AHB\n", __func__);
-		return rc;
+		goto error_irq;
 	}
 
 	rc = msm_ispif_reset_hw(ispif);
@@ -1786,6 +1804,8 @@ error_ahb:
 	if (cam_config_ahb_clk(NULL, 0, CAM_AHB_CLIENT_ISPIF,
 		CAM_AHB_SUSPEND_VOTE) < 0)
 		pr_err("%s: failed to remove vote for AHB\n", __func__);
+error_irq:
+	msm_camera_enable_irq(ispif->irq, 0);
 	return rc;
 }
 
@@ -1795,6 +1815,9 @@ static void msm_ispif_release(struct ispif_device *ispif)
 		pr_err("%s: invalid ispif params\n", __func__);
 		return;
 	}
+
+	if (ispif->ispif_state != ISPIF_POWER_UP)
+		return;
 
 	msm_camera_enable_irq(ispif->irq, 0);
 
@@ -1833,6 +1856,8 @@ static long msm_ispif_dispatch_cmd(enum ispif_cfg_type_t cmd,
 		msm_ispif_io_dump_reg(ispif);
 		break;
 	case ISPIF_RELEASE:
+		if (ispif->ispif_state != ISPIF_POWER_UP)
+			break;
 		msm_ispif_reset(ispif);
 		msm_ispif_reset_hw(ispif);
 		break;
@@ -1907,9 +1932,20 @@ static long msm_ispif_subdev_ioctl_unlocked(struct v4l2_subdev *sd,
 {
 	struct ispif_device *ispif =
 		(struct ispif_device *)v4l2_get_subdevdata(sd);
+#ifdef CONFIG_SONY_CAM_V4L2
+	struct ispif_cfg_data *pcdata = (struct ispif_cfg_data *)arg;
+#endif
 
 	switch (cmd) {
 	case VIDIOC_MSM_ISPIF_CFG:
+#ifdef CONFIG_SONY_CAM_V4L2
+		if (pcdata && pcdata->cfg_type == ISPIF_RELEASE) {
+			ispif->ispif_sof_debug = 0;
+			ispif->ispif_rdi0_debug = 0;
+			ispif->ispif_rdi1_debug = 0;
+			ispif->ispif_rdi2_debug = 0;
+		}
+#endif
 		return msm_ispif_cmd(sd, arg);
 	case VIDIOC_MSM_ISPIF_CFG_EXT:
 		return msm_ispif_cmd_ext(sd, arg);
@@ -2031,6 +2067,9 @@ static int ispif_probe(struct platform_device *pdev)
 		if (rc)
 			/* backward compatibility */
 			ispif->hw_num_isps = 1;
+#ifdef CONFIG_SONY_CAM_V4L2
+		ispif->vfe_info.num_vfe = ispif->hw_num_isps;
+#endif
 		/* not an error condition */
 		rc = 0;
 	}
@@ -2083,6 +2122,12 @@ static int ispif_probe(struct platform_device *pdev)
 	ispif->msm_sd.sd.entity.group_id = MSM_CAMERA_SUBDEV_ISPIF;
 	ispif->msm_sd.sd.entity.name = pdev->name;
 	ispif->msm_sd.close_seq = MSM_SD_CLOSE_1ST_CATEGORY | 0x1;
+	ispif->ispif_state = ISPIF_POWER_DOWN;
+	ispif->open_cnt = 0;
+	init_completion(&ispif->reset_complete[VFE0]);
+	init_completion(&ispif->reset_complete[VFE1]);
+	atomic_set(&ispif->reset_trig[VFE0], 0);
+	atomic_set(&ispif->reset_trig[VFE1], 0);
 	rc = msm_sd_register(&ispif->msm_sd);
 	if (rc) {
 		pr_err("%s: msm_sd_register error = %d\n", __func__, rc);
@@ -2095,12 +2140,6 @@ static int ispif_probe(struct platform_device *pdev)
 	msm_ispif_v4l2_subdev_fops.compat_ioctl32 = msm_ispif_subdev_fops_ioctl;
 #endif
 	ispif->msm_sd.sd.devnode->fops = &msm_ispif_v4l2_subdev_fops;
-	ispif->ispif_state = ISPIF_POWER_DOWN;
-	ispif->open_cnt = 0;
-	init_completion(&ispif->reset_complete[VFE0]);
-	init_completion(&ispif->reset_complete[VFE1]);
-	atomic_set(&ispif->reset_trig[VFE0], 0);
-	atomic_set(&ispif->reset_trig[VFE1], 0);
 	return 0;
 
 sd_reg_fail:
