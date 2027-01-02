@@ -570,6 +570,19 @@ static int pil_mss_reset(struct pil_desc *pil)
 	if (ret)
 		goto err_power;
 
+#ifdef CONFIG_ARCH_SONY_YOSHINO
+	/*
+	 * Ensure GCC_MSS_RESTART is deasserted before enabling MSS clocks.
+	 * Linux 4.4 pil_mss_shutdown() leaves restart_reg asserted across a
+	 * warm reboot, which holds gcc_mss_cfg_ahb_clk off (-EBUSY).
+	 */
+	ret = pil_mss_restart_reg(drv, 0);
+	if (ret)
+		goto err_clks;
+	/* Wait 6 32kHz sleep cycles for reset deassertion */
+	udelay(200);
+#endif
+
 	ret = pil_mss_enable_clks(drv);
 	if (ret)
 		goto err_clks;
